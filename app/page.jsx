@@ -364,7 +364,7 @@ function CRM({usuario,conta}) {
     </section>}
     {aba==='Perfil'&&<PerfilUsuario db={db} usuario={conta} perfil={perfil}/>}
     {perfil && <>
-      {aba!=='Acessos' && !centralAberta && <section className="panel toolbar" aria-label="Filtros">
+      {aba!=='Acessos' && aba!=='Dashboard' && !centralAberta && <section className="panel toolbar" aria-label="Filtros">
         {(aba==='Carteira'||aba==='Distribuição') && <>
           <label>Buscar caso, nome, UUID ou motivo<input value={busca} onChange={e=>{setBusca(e.target.value);recorte()}}/></label>
           <label>Prioridade de entrada<select value={prioridade} onChange={e=>{setPrioridade(e.target.value);recorte()}}>
@@ -413,20 +413,36 @@ function CRM({usuario,conta}) {
             <td>{item.praca}</td><td>{item.motivo}</td></tr>)}</tbody></table>
           <Paginacao coluna={c} mudar={p=>setPaginas({retornos:p})}/></div>)}
         </section> :
-        aba==='Dashboard' ? <><PainelAtendimentos db={db} versao={versao} equipe={equipe} abrir={abrir}/>{central.pronto&&<PainelEquipe db={db} versao={versao}
-          verEtapas={id=>{setFiltro(id);recorte()}}
-          gerenciar={id=>{navegar('Distribuição');setResponsavelGestao(id)}}/>}<section className="panel"><h2>Casos por etapa{filtro && ' · '+(equipe.find(c=>c.id===filtro)?.nome||'Sem responsável')}</h2><div className="cards">{exibidas.map(c=><article key={c.etapa}>
-          <small>{etapas[c.etapa]}</small><strong>{c.total}</strong>
-          <progress value={c.total} max={Math.max(1,colunas.reduce((n,l)=>n+l.total,0))} aria-label={etapas[c.etapa]}/>
-        </article>)}</div></section>
-        <section className="panel"><h2>Prioridades por semana</h2>
-          <label>Visão<select value={modoLinha} onChange={e=>setModoLinha(e.target.value)}><option value="evolucao">Evolução dos casos</option><option value="entrada">Novos casos</option></select></label>
-          <p>O filtro de semana seleciona os casos pela semana de entrada.</p>
-          {erroLinha?<p role="alert">{erroLinha}</p>:linha===null?<p role="status">Carregando histórico…</p>:linha.length===0?<p>Sem registros no recorte.</p>:
-          <div className="table"><table><thead><tr>{['Semana','Alta','Média','Monitoramento','Reativação',...(linha.some(([,g])=>g.outros)?['Outras']:[])].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead>
-            <tbody>{linha.map(([s,g])=><tr key={s}><th scope="row">{s}</th>{['alta','media','monitoramento','reativacao',...(linha.some(([,v])=>v.outros)?['outros']:[])].map(k=><td key={k}>{g[k].toLocaleString('pt-BR')}</td>)}</tr>)}</tbody>
-          </table></div>}
-        </section></> :
+        aba==='Dashboard' ? <>
+          <PainelAtendimentos db={db} versao={versao} equipe={equipe} abrir={abrir}
+            verCarteira={id=>{setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setFiltro(id);setAba('Carteira');recorte()}}
+            gerenciar={id=>{navegar('Distribuição');setResponsavelGestao(id)}}/>
+          <details className="panel detalhes-admin">
+            <summary>Ver detalhamento por etapa e histórico semanal de prioridades</summary>
+            <div className="detalhes-admin-corpo">
+              <div className="toolbar filtros-central">
+                <label>Semana de entrada<select value={semana} disabled={!semanasEntrada} onChange={e=>{setSemana(e.target.value);recorte()}}>
+                  <option value="">{erroSemanas&&!semanasEntrada?'Semanas indisponíveis':semanasEntrada?'Todas':'Carregando…'}</option>
+                  {semana&&!semanasEntrada?.includes(semana)&&<option value={semana}>{semana}</option>}
+                  {semanasEntrada?.map(item=><option key={item} value={item}>{item}</option>)}
+                </select></label>
+                <label>Praça<input value={praca} placeholder="Todas" onChange={e=>{setPraca(e.target.value);recorte()}}/></label>
+                <label>Responsável<select value={filtro} onChange={e=>{setFiltro(e.target.value);recorte()}}><option value="">Todos</option><option value="livre">Sem responsável</option>{equipe.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+                <label>Visão<select value={modoLinha} onChange={e=>setModoLinha(e.target.value)}><option value="evolucao">Evolução dos casos</option><option value="entrada">Novos casos</option></select></label>
+              </div>
+              <h3>Casos por etapa{filtro && ' · '+(equipe.find(c=>c.id===filtro)?.nome||'Sem responsável')}</h3>
+              <div className="cards">{exibidas.map(c=><article key={c.etapa}>
+                <small>{etapas[c.etapa]}</small><strong>{c.total}</strong>
+                <progress value={c.total} max={Math.max(1,colunas.reduce((n,l)=>n+l.total,0))} aria-label={etapas[c.etapa]}/>
+              </article>)}</div>
+              <h3>Prioridades por semana</h3>
+              {erroLinha?<p role="alert">{erroLinha}</p>:linha===null?<p role="status">Carregando histórico…</p>:linha.length===0?<p>Sem registros no recorte.</p>:
+              <div className="table"><table><thead><tr>{['Semana','Alta','Média','Monitoramento','Reativação',...(linha.some(([,g])=>g.outros)?['Outras']:[])].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead>
+                <tbody>{linha.map(([s,g])=><tr key={s}><th scope="row">{s}</th>{['alta','media','monitoramento','reativacao',...(linha.some(([,v])=>v.outros)?['outros']:[])].map(k=><td key={k}>{g[k].toLocaleString('pt-BR')}</td>)}</tr>)}</tbody>
+              </table></div>}
+            </div>
+          </details>
+        </> :
         visao==='lista' ? <section className="panel"><h2>Carteira de acompanhamento</h2>
           {exibidas.map(c=><div className="table" key={c.etapa}><table className="carteira-lista"><thead><tr>
             {['Caso / entregador','Entrada','Praça / subpraça','Motivo de entrada','Prioridade de entrada','Etapa','Responsável','Retorno','Última semana','Prioridade atual','Atribuído em'].map(t=><th scope="col" key={t}>{t}</th>)}
