@@ -520,9 +520,9 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
           const responsavel=nomeResponsavel(item.responsavel_id)
           const semDono=responsavel==='Sem responsável'
           const prazoSituacao=item.proximo_contato?(item.proximo_contato<hoje()?'vencido':item.proximo_contato===hoje()?'hoje':'agendado'):''
-          return <article key={item.id} className={'kanban-card'+(destacado?' neon-destaque':tendencia?' neon-'+tendencia:'')}
+          return <article key={item.id} className="kanban-card"
             data-arrastando={arrastado?.id===item.id}
-            draggable={item.aberto&&!ocupado}
+            draggable={!ocupado}
             onClick={()=>{if(!ocupado)abrir(item)}}
             onDragStart={e=>{
               e.dataTransfer.effectAllowed='move'
@@ -589,7 +589,7 @@ function Detalhe({caso,contatos,evolucao,ocupado,salvar,alternarDestaque}) {
     }
   }
   return <section className="panel">
-    <div className={'caso-diagnostico'+(destacado?' neon-destaque':tendencia?' neon-'+tendencia:'')}>
+    <div className="caso-diagnostico">
       <div className="diagnostico-topo">
         <small>{caso.id} · Entrada {caso.semana_entrada}</small>
         <button type="button" className={'btn-destaque'+(destacado?' ativo':'')} disabled={ocupado} onClick={()=>alternarDestaque(caso)}>
@@ -623,19 +623,20 @@ function Detalhe({caso,contatos,evolucao,ocupado,salvar,alternarDestaque}) {
       </tr>)}</tbody></table></div>
     <h3>Histórico de contatos</h3>
     {contatos.length?contatos.map(c=><p key={c.id}><b>{c.resultado}</b> · {c.canal} · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}<br/>{c.observacao}</p>):<p>Nenhum contato registrado.</p>}
-    {caso.aberto && <form onSubmit={e=>{
+    <form key={caso.id+'-'+caso.etapa} onSubmit={e=>{
       e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget))
-      salvar('registrar_contato',{p_id:caso.id,p_canal:d.canal,p_resultado:d.resultado,p_observacao:d.obs,p_acao:acao,p_data:d.data||null,p_etapa:d.etapa},'Contato registrado.')
+      salvar('registrar_contato',{p_id:caso.id,p_canal:d.canal,p_resultado:d.resultado,p_observacao:d.obs,p_acao:acao,p_data:d.data||null,p_etapa:d.etapa},caso.aberto?'Contato registrado.':'Atendimento registrado e etapa atualizada.')
     }}>
-      <h3>Registrar atendimento</h3>
+      <h3>{caso.aberto?'Registrar atendimento':'Reabrir caso e registrar atendimento'}</h3>
+      {!caso.aberto && <p><small>Este caso está em <b>{etapas[caso.etapa]}</b>. Para retirar dessa etapa, selecione uma etapa aberta (ex.: Em contato ou Aguardando retorno) e salve.</small></p>}
       <div className="toolbar">
-        <label>Canal<select name="canal"><option>WhatsApp</option><option>Ligação</option><option>Outro</option></select></label>
-        <label>Resultado<select name="resultado"><option>Respondeu</option><option>Sem resposta</option><option>Número inválido</option><option>Solicitou retorno</option><option>Retornou à operação</option><option>Recusou</option></select></label>
-        <label>Etapa<select name="etapa" defaultValue={caso.etapa==='novo'?'em_contato':caso.etapa}>{Object.entries(etapas).slice(1).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}</select></label>
+        <label>Canal<select name="canal" defaultValue={contatos[0]?.canal || 'WhatsApp'}><option>WhatsApp</option><option>Ligação</option><option>Outro</option></select></label>
+        <label>Resultado<select name="resultado" defaultValue={contatos[0]?.resultado || 'Respondeu'}><option>Respondeu</option><option>Sem resposta</option><option>Número inválido</option><option>Solicitou retorno</option><option>Retornou à operação</option><option>Recusou</option></select></label>
+        <label>Etapa<select name="etapa" defaultValue={!caso.aberto||caso.etapa==='novo'?'em_contato':caso.etapa}>{(caso.aberto?Object.entries(etapas).slice(1):Object.entries(etapas)).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}</select></label>
         <label>Retorno<select value={acao} onChange={e=>setAcao(e.target.value)}><option value="manter">Manter</option><option value="agendar">Agendar ou reagendar</option><option value="concluir">Concluir</option></select></label>
         {acao==='agendar' && <label>Data<input name="data" type="date" required/></label>}
       </div><label>Observação<textarea name="obs" maxLength={3000}/></label>
-      <button className="primary" disabled={ocupado}>Salvar atendimento</button>
-    </form>}
+      <button className="primary" disabled={ocupado}>{caso.aberto?'Salvar atendimento':'Salvar e atualizar etapa'}</button>
+    </form>
   </section>
 }
