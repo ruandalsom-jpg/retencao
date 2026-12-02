@@ -314,3 +314,20 @@ main>.aviso{position:fixed;right:20px;bottom:64px;z-index:5;max-width:calc(100vw
 .detalhes-admin[open] summary::before{transform:rotate(90deg)}
 .detalhes-admin-corpo{margin-top:16px;display:flex;flex-direction:column;gap:14px}
 .detalhes-admin-corpo h3{margin:6px 0 0;font-size:16px}
+
+.coluna-ativado{--etapa:#39a683}
+.badge-ativados,.badge-ja-rodou{background:#def3e9;color:#17684b;font-weight:600}
+.badge-hist-verificacao{background:#e1f2eb;color:#11664e;font-weight:600}
+.badge-hist-contato{background:#dfedfc;color:#245d91;font-weight:600}
+.badge-hist-etapa{background:#eee5fb;color:#683ba2;font-weight:600}
+:root[data-tema=escuro] .badge-ativados,:root[data-tema=escuro] .badge-ja-rodou,:root[data-tema=escuro] .badge-hist-verificacao{background:#123c2f;color:#7ce1bf}
+:root[data-tema=escuro] .badge-hist-contato{background:#163452;color:#93c5fd}
+:root[data-tema=escuro] .badge-hist-etapa{background:#32214a;color:#d8b4fe}
+.btn-verificar-rapido{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;padding:6px 10px;font-weight:600;color:var(--link);border-color:var(--borda-verde);background:var(--diagnostico)}
+.btn-verificar-rapido:hover:not(:disabled){background:var(--ativo);border-color:var(--destaque)}
+.ultimo-atendente-banner{margin:12px 0 0;padding:8px 12px;border-radius:8px;background:var(--superficie);border:1px solid var(--borda);font-size:13.5px}
+.bloco-verificacao{margin:14px 0}
+.bloco-verificacao h3{margin:0 0 4px}
+.historico-fluxo{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.historico-item{margin:0;padding:10px 12px;border-radius:10px;background:var(--campo);border:1px solid var(--borda);font-size:13.5px;line-height:1.45}
+.texto-suave{color:var(--secundario)}

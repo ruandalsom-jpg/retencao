@@ -131,4 +131,59 @@ await as(outro)
 await assert.rejects(query("select registrar_contato('C1','WhatsApp','Respondeu','Tentando reabrir com outro aberto','manter',null,'em_contato')"),/já possui outro caso aberto/)
 await assert.rejects(query("select mover_caso('C1','em_contato')"),/já possui outro caso aberto/)
 console.log('PASS: reabertura de caso encerrado via atendimento e mover_caso, permissão e proteção contra duplicidade de caso aberto.')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261202001600_novos_entregadores.sql',repo),'utf8'))
+const naoAprovado='00000000-0000-4000-8000-000000000099'
+await db.exec(`insert into auth.users values('${naoAprovado}');`)
+await db.exec(`set role service_role`)
+const sincNovos=(await query('select sincronizar_novos_entregadores($1::jsonb) n',[JSON.stringify([
+  {entregador_id:'NEW-DRIVER-1',nome:'Carlos Silva',praca:'São Paulo',subpraca:'Zona Sul',celular:'11999990000',modal:'Moto',data_cadastro:'2026-12-01',dados_origem:{Origem:'Cadastro Web'}},
+  {entregador_id:'new-driver-2',nome:'Marina Costa',praca:'Fortaleza',celular:'85988887777',data_cadastro:'2026-12-02',dados_origem:{}},
+])]))[0].n
+assert.equal(sincNovos,2)
+await db.exec(`reset role; insert into importacoes_semanais(semana,entregador_id,dados) values('2026-W48','new-driver-1','{"semana":"2026-W48","entregador_id":"new-driver-1","praca":"São Paulo","colunas":["2026-W48","new-driver-1","São Paulo","","Com produção","Monitoramento","6.5","0","0","11999990000","14","16","14","2","2.1","87.5","12.5"]}'::jsonb);`)
+await as(naoAprovado)
+assert.equal((await query('select count(*)::int n from novos_entregadores'))[0].n,0)
+await assert.rejects(query("select verificar_novo_entregador('x',null)"),/aprovados/)
+await as(samuel)
+const listaNovos=await query("select id,entregador_id,nome,ultimo_atendente_nome from novos_entregadores order by entregador_id")
+assert.equal(listaNovos.length,2)
+const idN1=listaNovos[0].id
+await query('select verificar_novo_entregador($1,$2)',[idN1,'Conferi documentos'])
+let n1=(await query('select etapa,ultimo_atendente_nome,ultima_acao from novos_entregadores where id=$1',[idN1]))[0]
+assert.equal(n1.ultimo_atendente_nome,'Samuel')
+assert.equal(n1.ultima_acao,'Verificado')
+await query('select alternar_destaque_novo_entregador($1,true)',[idN1])
+await as(outro)
+await query("select registrar_contato_novo_entregador($1,'WhatsApp','Boas-vindas enviadas','Mandou oi','manter',null,'em_contato')",[idN1])
+n1=(await query('select etapa,aberto,ultimo_atendente_nome,ultima_acao,dados_origem from novos_entregadores where id=$1',[idN1]))[0]
+assert.equal(n1.etapa,'em_contato')
+assert.equal(n1.aberto,true)
+assert.equal(n1.ultimo_atendente_nome,'Outro')
+assert.equal(n1.ultima_acao,'Boas-vindas enviadas')
+assert.equal(n1.dados_origem.Destaque,true)
+await query("select mover_novo_entregador($1,'aguardando')",[idN1])
+const histN1=await query('select autor_nome,tipo,resultado from novos_entregadores_historico where novo_entregador_id=$1 order by id',[idN1])
+assert.equal(histN1.length,3)
+assert.deepEqual(histN1.map(h=>[h.autor_nome,h.tipo]),[['Samuel','verificacao'],['Outro','contato'],['Outro','etapa']])
+const prodBatch=await query('select * from status_producao_novos_entregadores($1::text[])',[['new-driver-1','new-driver-2']])
+assert.equal(prodBatch.length,1)
+assert.equal(prodBatch[0].entregador_id,'new-driver-1')
+assert.equal(prodBatch[0].ja_rodou,true)
+assert.equal(prodBatch[0].pedidos,'14')
+const evolN1=await query("select * from evolucao_novo_entregador('NEW-DRIVER-1')")
+assert.equal(evolN1.length,1)
+assert.equal(evolN1[0].semana,'2026-W48')
+await db.exec(`reset role; set role service_role`)
+await query('select sincronizar_novos_entregadores($1::jsonb)',[JSON.stringify([
+  {entregador_id:'new-driver-1',nome:'Carlos Silva Atualizado',praca:'São Paulo',dados_origem:{Origem:'Planilha v2'}},
+])])
+await as(samuel)
+n1=(await query('select nome,etapa,ultimo_atendente_nome,dados_origem from novos_entregadores where id=$1',[idN1]))[0]
+assert.equal(n1.nome,'Carlos Silva Atualizado')
+assert.equal(n1.etapa,'aguardando')
+assert.equal(n1.ultimo_atendente_nome,'Outro')
+assert.equal(n1.dados_origem.Destaque,true)
+console.log('PASS: novos entregadores (sincronização idempotente, fila compartilhada, último atendente, histórico completo, RLS e cruzamento Power BI).')
 await db.close()
