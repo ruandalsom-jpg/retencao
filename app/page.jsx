@@ -333,10 +333,11 @@ function CRM({usuario,conta}) {
     setDetalhe({caso,carregando:true})
     setOcupado(true);setErro('')
     try {
-      const [e,c,origem]=await Promise.all([
+      const [e,c,origem,ativoRes]=await Promise.all([
         lerHistorico(()=>db.from('evolucao_semanal').select('semana,prioridade,indicadores').eq('caso_id',caso.id).order('semana',{ascending:false})),
         lerHistorico(()=>db.from('contatos').select('id,canal,resultado,observacao,criado_em,retorno').eq('caso_id',caso.id).order('id',{ascending:false})),
         db.from('casos').select('dados_origem').eq('id',caso.id).maybeSingle(),
+        caso.aberto ? Promise.resolve({data:null,error:null}) : db.rpc('caso_aberto_do_entregador',{p_caso_id:caso.id}),
       ])
       if (origem.error) throw origem.error
       if (!origem.data) throw Error('O caso não está mais disponível para sua conta.')
@@ -345,13 +346,36 @@ function CRM({usuario,conta}) {
         if(!error){reler(v=>v+1);central.atualizar()}
       }
       setDetalhe(atual=>atual?.caso.id===caso.id
-        ? {caso:{...caso,dados_origem:origem.data.dados_origem},evolucao:e,contatos:c}
+        ? {caso:{...caso,dados_origem:origem.data.dados_origem},evolucao:e,contatos:c,casoAtivo:ativoRes?.error?null:ativoRes?.data||null}
         : atual)
     } catch(e) {
       setDetalhe(atual=>atual?.caso.id===caso.id
         ? {caso,erro:e.message || 'Não foi possível carregar o caso.'}
         : atual)
     } finally {setOcupado(false)}
+  }
+  async function enviarCasoAtivo(casoAtivo,destinoId,destinoNome) {
+    if (ocupado) return
+    setOcupado(true);setErro('');setAviso('')
+    try {
+      const {error}=await db.rpc('distribuir_lote',{
+        p_casos:[{id:casoAtivo.id,responsavel_id:casoAtivo.responsavel_id}],
+        p_responsavel:destinoId,
+        p_titulo:'Reatribuição · '+casoAtivo.id,
+      })
+      if (error) throw error
+      reler(v=>v+1);central.atualizar()
+      setAviso('Caso aberto '+casoAtivo.id+' enviado para '+destinoNome+'.')
+      const [e,c,origem]=await Promise.all([
+        lerHistorico(()=>db.from('evolucao_semanal').select('semana,prioridade,indicadores').eq('caso_id',casoAtivo.id).order('semana',{ascending:false})),
+        lerHistorico(()=>db.from('contatos').select('id,canal,resultado,observacao,criado_em,retorno').eq('caso_id',casoAtivo.id).order('id',{ascending:false})),
+        db.from('casos').select('dados_origem').eq('id',casoAtivo.id).maybeSingle(),
+      ])
+      if (!origem.error && origem.data) {
+        setDetalhe({caso:{...casoAtivo,responsavel_id:destinoId,dados_origem:origem.data.dados_origem},evolucao:e,contatos:c,casoAtivo:null})
+      } else setDetalhe(null)
+    } catch(e) {setErro(e.message)}
+    finally {setOcupado(false)}
   }
 
   return <div className={perfil?'crm-shell':'crm-inicial'}>
@@ -471,7 +495,7 @@ function CRM({usuario,conta}) {
               {detalhe.carregando ? <p role="status">Carregando dados e histórico…</p> :
                 <><p role="alert">{detalhe.erro}</p><button onClick={()=>abrir(detalhe.caso)}>Tentar novamente</button></>}
             </section>
-          : <Detalhe {...detalhe} ocupado={ocupado} salvar={salvar} alternarDestaque={alternarDestaque}/>}
+          : <Detalhe {...detalhe} ocupado={ocupado} supervisor={supervisor} equipe={equipe} salvar={salvar} alternarDestaque={alternarDestaque} abrirOutro={abrir} enviarCasoAtivo={enviarCasoAtivo}/>}
       </PainelCaso>}
     </>}
   </main></div>
@@ -568,7 +592,7 @@ function Paginacao({coluna,mudar}) {
   </div>
 }
 
-function Detalhe({caso,contatos,evolucao,ocupado,salvar,alternarDestaque}) {
+function Detalhe({caso,contatos,evolucao,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo}) {
   const [acao,setAcao]=useState('manter')
   const [copiaNumero,setCopiaNumero]=useState('')
   const ultima=evolucao[0]
@@ -603,6 +627,18 @@ function Detalhe({caso,contatos,evolucao,ocupado,salvar,alternarDestaque}) {
       <Badge valor={ultima?.prioridade || caso.prioridade}/> <Badge valor={etapas[caso.etapa]}/>{destacado&&<> <span className="badge badge-destaque">★ Em destaque</span></>}{tendencia&&<> <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'▲ Melhora na última semana':'▼ Piora na última semana'}</span></>}
       {Number(ind?.semanas_inativo)>0 && <p>{indicador(ind.semanas_inativo,'semanas_inativo')} semana(s) sem produção</p>}
     </div>
+    {!caso.aberto && casoAtivo && <article className="bloco-verificacao">
+      <h3>Este entregador já possui um caso aberto mais recente</h3>
+      <p><b>{casoAtivo.id}</b> · Etapa: <b>{etapas[casoAtivo.etapa] || casoAtivo.etapa}</b> · Responsável: <b>{casoAtivo.responsavel_nome}</b> · Semana {casoAtivo.ultima_semana || casoAtivo.semana_entrada} (<Badge valor={casoAtivo.prioridade_atual || casoAtivo.prioridade}/>)</p>
+      <p><small>As atualizações semanais (queda ou melhora) ficam vinculadas ao caso aberto mais recente. Use os botões abaixo para acompanhar ou enviar esse caso para a colaboradora.</small></p>
+      <div className="toolbar">
+        {casoAtivo.pode_abrir && <button type="button" disabled={ocupado} onClick={()=>abrirOutro(casoAtivo)}>Abrir caso aberto ({casoAtivo.id.slice(0,12)})</button>}
+        {supervisor && caso.responsavel_id && casoAtivo.responsavel_id!==caso.responsavel_id && equipe?.some(c=>c.id===caso.responsavel_id) && <button type="button" className="primary" disabled={ocupado} onClick={()=>{
+          const nomeDestino=equipe.find(c=>c.id===caso.responsavel_id)?.nome || 'colaboradora'
+          enviarCasoAtivo(casoAtivo,caso.responsavel_id,nomeDestino)
+        }}>Enviar {casoAtivo.id.slice(0,12)} para {equipe.find(c=>c.id===caso.responsavel_id)?.nome}</button>}
+      </div>
+    </article>}
     <h3>Identificação e contexto</h3>
     <dl className="dados-driver">
       {[['Entregador',origem.NomeDriver || caso.nome_entregador],['UUID',caso.entregador_id],['Praça',caso.praca],['Subpraça',origem['Subpraça Principal']],['Próximo contato',dataBR(caso.proximo_contato)]].map(([rotulo,valor])=><div key={rotulo}><dt>{rotulo}</dt><dd>{valor || '—'}</dd></div>)}
