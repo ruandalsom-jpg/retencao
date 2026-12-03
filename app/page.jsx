@@ -4,9 +4,9 @@ import { createClient } from '@supabase/supabase-js'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { Calendar, Star, User } from 'lucide-react'
-import { hoje, normalize } from './operacao.mjs'
+import { hoje, normalize, topicosRelatados } from './operacao.mjs'
 import { Avatar, PerfilUsuario } from './perfil'
-import { MeuDia, PainelAtendimentos } from './atendimentos'
+import { MeuDia, PainelAtendimentos, PainelColaborador } from './atendimentos'
 import { indicador, tendenciaSemanal } from './indicadores.mjs'
 import { useCentral, MenuLateral, CentralPendente, Distribuicao, Novidades, HistoricoLotes, PainelEquipe, UsuariosAprovados } from './central'
 import { NovosEntregadores } from './novos-entregadores'
@@ -185,7 +185,7 @@ function CRM({usuario,conta}) {
   },[perfil,supervisor,versao])
   useEffect(()=>{
     if (!perfil) return
-    if(['Distribuição','Novidades','Lotes','Perfil','Meu dia','Novos entregadores'].includes(aba)){setCarregando(false);return}
+    if(['Distribuição','Novidades','Lotes','Perfil','Meu dia','Novos entregadores'].includes(aba) || (aba==='Dashboard' && !supervisor)){setCarregando(false);return}
     let ativo=true
     setCarregando(true)
     if (aba==='Acessos') {
@@ -409,7 +409,7 @@ function CRM({usuario,conta}) {
   return <div className={perfil?'crm-shell':'crm-inicial'}>
     {perfil&&<MenuLateral perfil={perfil} aba={aba} navegar={navegar} resumo={central.resumo} foto={conta?.user_metadata?.foto_perfil}/>}
     <main className="crm-conteudo">
-    <header><div><span className="brand">Retenção de Frota</span><h1>{aba==='Distribuição'?'Distribuir casos':aba==='Lotes'?'Histórico de lotes':aba==='Novidades'?'Notificações':aba}</h1></div><div className="toolbar">{central.resumo?.semana&&<span className="pill">Base · {central.resumo.semana}</span>}<button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil"><Avatar foto={conta?.user_metadata?.foto_perfil} nome={perfil?.nome||conta?.user_metadata?.nome}/><span>Meu perfil</span></button></div></header>
+    <header><div><span className="brand">Retenção de Frota</span><h1>{aba==='Distribuição'?'Distribuir casos':aba==='Lotes'?'Histórico de lotes':aba==='Novidades'?'Notificações':aba==='Dashboard'&&!supervisor?'Meu resumo':aba}</h1></div><div className="toolbar">{central.resumo?.semana&&<span className="pill">Base · {central.resumo.semana}</span>}<button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil"><Avatar foto={conta?.user_metadata?.foto_perfil} nome={perfil?.nome||conta?.user_metadata?.nome}/><span>Meu perfil</span></button></div></header>
     {erro && <p className="erro" role="alert">{erro}</p>}{aviso && <p className="aviso" role="status">{aviso}</p>}
     {pendente && <section className="panel"><h2>Conta aguardando aprovação</h2>
       <p>Peça ao supervisor para aprovar seu cadastro em Acessos.</p>
@@ -448,7 +448,7 @@ function CRM({usuario,conta}) {
         {['lista','kanban'].map(v=><button key={v} aria-pressed={visao===v} onClick={()=>{setVisao(v);recorte()}}>{v==='lista'?'Lista':'Kanban'}</button>)}
       </div>}
       {!centralAberta && carregando && exibidas.length>0 && <span className="atualizacao-discreta" role="status">Atualizando dados…</span>}
-      {aba==='Perfil'?null:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>:<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>) :
+      {aba==='Perfil'?null:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Dashboard'&&!supervisor?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>:<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>) :
       carregando && exibidas.length===0 ? <p role="status">Carregando carteira…</p> :
         aba==='Acessos' ? <><section className="panel"><h2>Cadastros aguardando aprovação</h2>
           {pedidos.length===0 && <p>Nenhum cadastro com e-mail confirmado aguardando aprovação.</p>}
@@ -469,7 +469,8 @@ function CRM({usuario,conta}) {
         aba==='Dashboard' ? <>
           <PainelAtendimentos db={db} versao={versao} equipe={equipe} abrir={abrir}
             verCarteira={id=>{setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setFiltro(id);setAba('Carteira');recorte()}}
-            gerenciar={id=>{navegar('Distribuição');setResponsavelGestao(id)}}/>
+            gerenciar={id=>{navegar('Distribuição');setResponsavelGestao(id)}}
+            irParaNovos={()=>navegar('Novos entregadores')}/>
           <details className="panel detalhes-admin">
             <summary>Ver detalhamento por etapa e histórico semanal de prioridades</summary>
             <div className="detalhes-admin-corpo">
@@ -695,13 +696,14 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
     {contatos.length?<div className="historico-fluxo">{contatos.map(c=><p key={c.id} className="historico-item">{c.caso_id && c.caso_id!==caso.id && <><span className="badge badge-hist-etapa">Ciclo anterior · {c.caso_id.slice(0,12)}</span> </>}{c.autor_nome && <><b>{c.autor_nome}</b> · </>}<b>{c.resultado}</b> · {c.canal} · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{c.observacao && <><br/>{c.observacao}</>}</p>)}</div>:<p>Nenhum contato registrado.</p>}
     {(!casoAtivo || caso.aberto) && <form key={caso.id+'-'+caso.etapa} onSubmit={e=>{
       e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget))
-      salvar('registrar_contato',{p_id:caso.id,p_canal:d.canal,p_resultado:d.resultado,p_observacao:d.obs,p_acao:acao,p_data:d.data||null,p_etapa:d.etapa},caso.aberto?'Contato registrado.':'Atendimento registrado e etapa atualizada.')
+      salvar('registrar_contato',{p_id:caso.id,p_canal:d.canal,p_resultado:d.resultado,p_observacao:d.obs,p_acao:acao,p_data:d.data||null,p_etapa:d.etapa,p_topico:d.topico||null},caso.aberto?'Contato registrado.':'Atendimento registrado e etapa atualizada.')
     }}>
       <h3>{caso.aberto?'Registrar atendimento':'Reabrir caso e registrar atendimento'}</h3>
       {!caso.aberto && <p><small>Este caso está em <b>{etapas[caso.etapa]}</b>. Para retirar dessa etapa, selecione uma etapa aberta (ex.: Em contato ou Aguardando retorno) e salve.</small></p>}
       <div className="toolbar">
         <label>Canal<select name="canal" defaultValue={contatos[0]?.canal || 'WhatsApp'}><option>WhatsApp</option><option>Ligação</option><option>Outro</option></select></label>
         <label>Resultado<select name="resultado" defaultValue={contatos[0]?.resultado || 'Respondeu'}><option>Respondeu</option><option>Sem resposta</option><option>Número inválido</option><option>Solicitou retorno</option><option>Retornou à operação</option><option>Recusou</option></select></label>
+        <label>Tópico relatado<select name="topico" defaultValue=""><option value="">Detectar automaticamente</option>{topicosRelatados.map(t=><option key={t}>{t}</option>)}</select></label>
         <label>Etapa<select name="etapa" defaultValue={!caso.aberto||caso.etapa==='novo'?'em_contato':caso.etapa}>{(caso.aberto?Object.entries(etapas).slice(1):Object.entries(etapas)).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}</select></label>
         <label>Retorno<select value={acao} onChange={e=>setAcao(e.target.value)}><option value="manter">Manter</option><option value="agendar">Agendar ou reagendar</option><option value="concluir">Concluir</option></select></label>
         {acao==='agendar' && <label>Data<input name="data" type="date" required/></label>}

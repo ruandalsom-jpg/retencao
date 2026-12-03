@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Calendar, CheckCircle2, Star, User } from 'lucide-react'
-import { hoje, normalize } from './operacao.mjs'
+import { hoje, normalize, topicosRelatados } from './operacao.mjs'
 import { indicador } from './indicadores.mjs'
 
 const etapasCadastro = {
@@ -989,6 +989,7 @@ function DetalheNovoEntregador({ item, historico, evolucao, ocupado, alternarDes
             p_acao: acao,
             p_data: d.data || null,
             p_etapa: d.etapa,
+            p_topico: d.topico || null,
           })
         }}
       >
@@ -1014,6 +1015,15 @@ function DetalheNovoEntregador({ item, historico, evolucao, ocupado, alternarDes
             <select name="resultado" defaultValue={resultadosCadastro[0]}>
               {resultadosCadastro.map(r => (
                 <option key={r}>{r}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Tópico relatado
+            <select name="topico" defaultValue="">
+              <option value="">Detectar automaticamente</option>
+              {topicosRelatados.map(t => (
+                <option key={t}>{t}</option>
               ))}
             </select>
           </label>

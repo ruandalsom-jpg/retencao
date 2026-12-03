@@ -331,3 +331,8 @@ main>.aviso{position:fixed;right:20px;bottom:64px;z-index:5;max-width:calc(100vw
 .historico-fluxo{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
 .historico-item{margin:0;padding:10px 12px;border-radius:10px;background:var(--campo);border:1px solid var(--borda);font-size:13.5px;line-height:1.45}
 .texto-suave{color:var(--secundario)}
+.item-topico{padding:10px 12px;border-radius:10px;border:1px solid transparent;cursor:pointer;transition:background .15s,border-color .15s}
+.item-topico:hover{background:var(--campo);border-color:var(--borda)}
+.item-topico.topico-ativo{background:var(--ativo);border-color:var(--destaque)}
+.topico-exemplos{display:flex;flex-direction:column;gap:3px;margin-top:4px;padding-left:14px;border-left:2px solid var(--borda)}
+.topico-exemplos small{font-size:12px;color:var(--secundario);line-height:1.35}

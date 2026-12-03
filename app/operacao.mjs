@@ -1,6 +1,16 @@
 export const equipe = ['Ana', 'Bruno', 'Camila']
 export const prioridades = ['Alta', 'Média', 'Reativação', 'Monitoramento']
 export const resultados = ['Respondeu', 'Sem resposta', 'Número inválido', 'Solicitou retorno', 'Retornou à operação', 'Recusou']
+export const topicosRelatados = [
+  'Pouca demanda / baixos ganhos',
+  'Problema no veículo',
+  'Problema no app / cadastro',
+  'Indisponibilidade / saúde / pessoal',
+  'Mudou de atividade / outra plataforma',
+  'Aguardando 1ª rota / ativação',
+  'Sem retorno / não atendeu',
+  'Outro',
+]
 export const normalize = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
 export const hoje = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Sao_Paulo'}).format(new Date())
 

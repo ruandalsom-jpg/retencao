@@ -46,7 +46,9 @@ export function MenuLateral({perfil,aba,navegar,resumo,foto}) {
     <nav aria-label="Navegação principal">
       <small className="menu-grupo menu-texto">ACOMPANHAMENTO</small>
       {[['Meu dia',ListTodo,'Meu dia'],['Carteira',Columns3,'Carteira',resumo?.novos],['Novos entregadores',UserPlus,'Novos entregadores'],['Retornos',CalendarClock,'Retornos',resumo?.retornos],['Novidades',Bell,'Notificações',resumo?.novidades],
-        ...(perfil.papel==='supervisor'?[['Distribuição',UsersRound,'Distribuir casos'],['Lotes',Archive,'Histórico de lotes'],['Dashboard',LayoutDashboard,'Dashboard'],['Acessos',ShieldCheck,'Acessos']]:[])].map(([id,Icone,nome,numero])=><div key={id}>
+        ...(perfil.papel==='supervisor'
+          ? [['Distribuição',UsersRound,'Distribuir casos'],['Lotes',Archive,'Histórico de lotes'],['Dashboard',LayoutDashboard,'Dashboard'],['Acessos',ShieldCheck,'Acessos']]
+          : [['Dashboard',LayoutDashboard,'Meu resumo']])].map(([id,Icone,nome,numero])=><div key={id}>
           {id==='Distribuição' && <small className="menu-grupo menu-texto">GESTÃO</small>}
           <button aria-label={nome+(numero?' · '+numero:'')} title={recolhido?nome:undefined} aria-current={aba===id?'page':undefined} onClick={()=>navegar(id)}><Icone size={18} aria-hidden="true"/><span className="menu-texto">{nome}</span>{numero>0 && <span className="menu-contador">{n(numero)}</span>}</button>
         </div>)}

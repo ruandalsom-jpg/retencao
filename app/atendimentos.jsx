@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { PhoneCall, MessageCircle, TrendingUp, ShieldCheck, Sparkles, Clock, AlertTriangle, Users, ArrowUpRight, ArrowDownRight } from 'lucide-react'
+import { PhoneCall, MessageCircle, TrendingUp, ShieldCheck, Sparkles, Clock, AlertTriangle, Users, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter } from 'lucide-react'
 import { hoje } from './operacao.mjs'
 
 function segundaFeira(data) {
@@ -39,6 +39,253 @@ const estiloResultado = {
   'Recusou': { cor: '#ef4444', classe: 'res-recusou', ordem: 6 },
 }
 const infoResultado = nome => estiloResultado[nome] || { cor: '#8b5cf6', classe: 'res-outro', ordem: 9 }
+
+const corTopico = {
+  'Pouca demanda / baixos ganhos': '#f59e0b',
+  'Problema no veículo': '#ef4444',
+  'Problema no app / cadastro': '#8b5cf6',
+  'Indisponibilidade / saúde / pessoal': '#06b6d4',
+  'Mudou de atividade / outra plataforma': '#ec4899',
+  'Aguardando 1ª rota / ativação': '#10b981',
+  'Sem retorno / não atendeu': '#64748b',
+  'Outro': '#3b82f6',
+}
+const dataHoraBR = valor => valor ? new Date(valor).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '—'
+
+function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoColaborador = false, nomeUsuario = '', abrirCaso, irParaNovos }) {
+  const [origem, setOrigem] = useState('todos')
+  const [topicoFiltro, setTopicoFiltro] = useState('')
+  const [busca, setBusca] = useState('')
+  const [pagina, setPagina] = useState(0)
+
+  useEffect(() => {
+    setPagina(0)
+  }, [semana, autor, origem, topicoFiltro, busca])
+
+  const insightsRes = useConsulta(db, 'resumo_semanal_insights', { p_semana: semana, p_autor: autor || null }, versao)
+  const chamadosRes = useConsulta(db, 'chamados_da_semana', {
+    p_semana: semana,
+    p_autor: autor || null,
+    p_origem: origem,
+    p_topico: topicoFiltro || null,
+    p_busca: busca.trim() || null,
+    p_pagina: pagina,
+  }, versao)
+
+  if (insightsRes?.erro) {
+    if (/Ative o painel|PGRST202/i.test(insightsRes.erro)) {
+      return <section className="panel">
+        <h2>Insights da semana por tópicos e lista de chamados</h2>
+        <p className="admin-sub">Execute o arquivo <code>Ativar-Resumo-Semanal-Topicos.sql</code> no SQL Editor do Supabase para liberar os insights por tópico, a visão individual do colaborador e a lista de chamados (Retenção + Novos cadastros).</p>
+      </section>
+    }
+    return <p className="erro" role="alert">{insightsRes.erro}</p>
+  }
+
+  const dados = insightsRes?.dados
+  const r = dados?.resumo
+  const topicos = dados?.topicos || []
+  const porColaborador = dados?.por_colaborador || []
+  const lista = chamadosRes?.dados
+  const totalTopicos = topicos.reduce((s, t) => s + Number(t.total || 0), 0)
+  const taxaResp = r ? pct(r.responderam, r.total_contatos) : 0
+
+  return <>
+    {modoColaborador && r && <>
+      <div className="resumo-banner">
+        <Sparkles size={18} className="resumo-banner-icone" aria-hidden="true"/>
+        <p>
+          Na semana <b>{rotuloSemana}</b>, {nomeUsuario ? <><b>{nomeUsuario}</b> atendeu</> : 'você atendeu'} <b>{inteiro(r.total_chamados)} {Number(r.total_chamados) === 1 ? 'entregador' : 'entregadores'}</b> ({inteiro(r.retencao_entregadores)} na Retenção e {inteiro(r.novos_entregadores)} em Novos cadastros){r.total_contatos > 0 ? <> com <b>{taxaResp}% de resposta</b></> : null}.
+          {topicos[0] && <> Principal tópico relatado: <b>{topicos[0].topico}</b> ({inteiro(topicos[0].total)} {Number(topicos[0].total) === 1 ? 'entregador' : 'entregadores'}).</>}
+        </p>
+      </div>
+      <div className="kpis-admin">
+        <article className="kpi-card kpi-azul">
+          <div className="kpi-head"><small>Total chamados na semana</small><span className="kpi-icon"><PhoneCall size={16}/></span></div>
+          <strong>{inteiro(r.total_chamados)}</strong>
+          <div className="kpi-meta">
+            <Delta atual={r.total_chamados} anterior={r.total_chamados_anterior}/>
+            <small>Retenção + Novos cadastros</small>
+          </div>
+        </article>
+        <article className="kpi-card kpi-roxo">
+          <div className="kpi-head"><small>Retenção</small><span className="kpi-icon"><TrendingUp size={16}/></span></div>
+          <strong>{inteiro(r.retencao_entregadores)}</strong>
+          <div className="kpi-meta">
+            <Delta atual={r.retencao_entregadores} anterior={r.retencao_anterior}/>
+            <small>{inteiro(r.retencao_contatos)} contatos registrados</small>
+          </div>
+        </article>
+        <article className="kpi-card kpi-verde">
+          <div className="kpi-head"><small>Novos cadastros</small><span className="kpi-icon"><UserPlus size={16}/></span></div>
+          <strong>{inteiro(r.novos_entregadores)}</strong>
+          <div className="kpi-meta">
+            <Delta atual={r.novos_entregadores} anterior={r.novos_anterior}/>
+            <small>{inteiro(r.novos_contatos)} contatos · {inteiro(r.novos_verificados)} verificados</small>
+          </div>
+        </article>
+        <article className="kpi-card kpi-ciano">
+          <div className="kpi-head"><small>Taxa de resposta</small><span className="kpi-icon"><MessageCircle size={16}/></span></div>
+          <strong>{r.total_contatos > 0 ? taxaResp + '%' : '—'}</strong>
+          <div className="kpi-meta">
+            <small>{inteiro(r.responderam)} de {inteiro(r.total_contatos)} contatos engajaram</small>
+          </div>
+        </article>
+      </div>
+    </>}
+
+    {/* Insights por Tópicos */}
+    <section className="panel">
+      <div className="admin-topo">
+        <div>
+          <h2><Tag size={18} style={{ verticalAlign: '-3px', marginRight: 8 }} aria-hidden="true"/>Resumo semanal por tópicos ({rotuloSemana})</h2>
+          <p className="admin-sub">
+            O que os entregadores relataram na semana (Retenção + Novos cadastros). Clique em um tópico para filtrar a lista abaixo.
+          </p>
+        </div>
+        {!modoColaborador && r && <span className="pill">Retenção: {inteiro(r.retencao_entregadores)} · Novos cadastros: {inteiro(r.novos_entregadores)}</span>}
+      </div>
+
+      {!dados ? <p role="status">Carregando insights por tópico…</p> :
+        !topicos.length ? <p className="sem-registro">Nenhum tópico registrado ou identificado nas observações de {rotuloSemana}.</p> :
+        <div className="lista-barras">
+          {topicos.map(t => {
+            const cor = corTopico[t.topico] || '#3b82f6'
+            const percentual = pct(t.total, Math.max(1, totalTopicos))
+            const ativo = topicoFiltro === t.topico
+            return <div key={t.topico} className={'item-barra item-topico' + (ativo ? ' topico-ativo' : '')} onClick={() => setTopicoFiltro(ativo ? '' : t.topico)} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTopicoFiltro(ativo ? '' : t.topico) } }}>
+              <div className="item-barra-topo">
+                <span><i className="ponto-cor" style={{ background: cor }}/><b>{inteiro(t.total)} {Number(t.total) === 1 ? 'entregador relatou' : 'entregadores relataram'}</b> {t.topico}</span>
+                <b>{percentual}% <small>(Ret: {inteiro(t.retencao)} · Novos: {inteiro(t.novos)})</small></b>
+              </div>
+              <div className="trilha-barra"><div style={{ width: Math.max(4, percentual) + '%', background: cor }}/></div>
+              {t.exemplos?.length > 0 && <div className="topico-exemplos">
+                {t.exemplos.map((ex, idx) => <small key={idx}>“{ex.observacao}” — <b>{ex.entregador}</b> ({ex.autor})</small>)}
+              </div>}
+            </div>
+          })}
+        </div>}
+    </section>
+
+    {/* Tópicos por colaborador (visão supervisor) */}
+    {!modoColaborador && porColaborador.length > 0 && <section className="panel">
+      <h2>Tópicos e atividade por colaborador ({rotuloSemana})</h2>
+      <p className="admin-sub">Visão consolidada de Retenção + Novos cadastros e os principais tópicos trazidos por cada colaborador.</p>
+      <div className="grid-colaboradores">
+        {porColaborador.map(c => <article key={c.id} className="card-colaborador">
+          <div className="colab-topo">
+            <div className="colab-id">
+              <span className="avatar-perfil">{iniciais(c.nome)}</span>
+              <div>
+                <h3>{c.nome}</h3>
+                <small>{inteiro(c.total_chamados)} entregadores na semana</small>
+              </div>
+            </div>
+          </div>
+          <div className="colab-metricas">
+            <div><small>Retenção</small><b>{inteiro(c.retencao_chamados)}</b><span>{inteiro(c.retencao_contatos)} contatos</span></div>
+            <div><small>Novos cad.</small><b>{inteiro(c.novos_chamados)}</b><span>{inteiro(c.novos_verificados)} verif.</span></div>
+            <div><small>Total</small><b>{inteiro(c.total_chamados)}</b><span>únicos</span></div>
+          </div>
+          <div className="chips-resultado">
+            {c.topicos?.length ? c.topicos.map(tp => <span key={tp.topico} className="chip-res">
+              <i style={{ background: corTopico[tp.topico] || '#3b82f6' }}/>{tp.topico}: <b>{inteiro(tp.total)}</b>
+            </span>) : <small className="sem-registro">Sem tópicos classificados.</small>}
+          </div>
+        </article>)}
+      </div>
+    </section>}
+
+    {/* Listagem paginada de quem foi chamado na semana */}
+    <section className="panel">
+      <div className="admin-topo">
+        <div>
+          <h2><ListFilter size={18} style={{ verticalAlign: '-3px', marginRight: 8 }} aria-hidden="true"/>Entregadores chamados em {rotuloSemana}</h2>
+          <p className="admin-sub">Listagem organizada por semana (20 por página) para acompanhar Retenção e Novos cadastros sem poluir a tela.</p>
+        </div>
+        {lista && <span className="pill">{inteiro(lista.total)} registros</span>}
+      </div>
+      <div className="toolbar filtros-central" style={{ marginBottom: 12 }}>
+        <div className="toolbar visualizacao" aria-label="Origem dos chamados">
+          {[['todos', 'Todos'], ['retencao', 'Retenção'], ['novos', 'Novos cadastros']].map(([id, rotulo]) =>
+            <button key={id} type="button" aria-pressed={origem === id} onClick={() => setOrigem(id)}>{rotulo}</button>
+          )}
+        </div>
+        <label>Buscar entregador ou observação<input value={busca} placeholder="Nome, UUID ou texto…" onChange={e => setBusca(e.target.value)}/></label>
+        {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}>✕ Tópico: {topicoFiltro}</button>}
+      </div>
+
+      {chamadosRes?.erro ? <p className="erro" role="alert">{chamadosRes.erro}</p> :
+        !lista ? <p role="status">Carregando lista de chamados…</p> :
+        !lista.itens.length ? <p className="sem-registro">Nenhum entregador chamado neste recorte.</p> : <>
+          <div className="table"><table className="carteira-lista">
+            <thead><tr><th>Entregador</th><th>Origem</th><th>Resultado / Tópico</th><th>Observação</th>{!modoColaborador && <th>Colaborador</th>}<th>Quando</th></tr></thead>
+            <tbody>{lista.itens.map(item => <tr key={item.evento_id} className="caso-linha" onClick={() => {
+              if (item.origem === 'retencao' && abrirCaso) {
+                abrirCaso({
+                  id: item.registro_id,
+                  entregador_id: item.entregador_id,
+                  nome_entregador: item.nome,
+                  praca: item.praca,
+                  etapa: item.etapa,
+                  aberto: item.aberto,
+                  responsavel_id: item.responsavel_id,
+                  semana_entrada: item.semana_entrada,
+                  motivo: item.motivo,
+                  prioridade: item.prioridade,
+                  proximo_contato: item.proximo_contato,
+                })
+              } else if (item.origem === 'novos' && irParaNovos) {
+                irParaNovos()
+              }
+            }}>
+              <th scope="row">
+                <b>{item.nome}</b>
+                <small className="block">{item.registro_id.slice(0, 12)}{item.praca ? ' · ' + item.praca : ''}</small>
+              </th>
+              <td><span className={'badge ' + (item.origem === 'novos' ? 'badge-ja-rodou' : 'badge-em-contato')}>{item.origem === 'novos' ? 'Novos cadastros' : 'Retenção'}</span></td>
+              <td>
+                <b>{item.resultado}</b>{item.canal ? <small> · {item.canal}</small> : null}
+                {item.topico && <small className="block"><i className="ponto-cor" style={{ background: corTopico[item.topico] || '#3b82f6', marginRight: 5 }}/>{item.topico}</small>}
+              </td>
+              <td>{item.observacao || <small className="texto-suave">—</small>}</td>
+              {!modoColaborador && <td>{item.autor_nome}</td>}
+              <td>{dataHoraBR(item.criado_em)}</td>
+            </tr>)}</tbody>
+          </table></div>
+          {lista.total > lista.limite && <div className="toolbar paginacao-central">
+            <small>{inteiro(lista.total)} registros · página {pagina + 1} de {Math.max(1, Math.ceil(lista.total / lista.limite))}</small>
+            <button disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</button>
+            <button disabled={(pagina + 1) * lista.limite >= lista.total} onClick={() => setPagina(pagina + 1)}>Próxima</button>
+          </div>}
+        </>}
+    </section>
+  </>
+}
+
+export function PainelColaborador({ db, perfil, versao, abrirCaso, irParaNovos }) {
+  const [semana, setSemana] = useState(() => segundaFeira(hoje()))
+  const semanas = semanasDisponiveis()
+  const rotuloSemana = semanas.find(s => s.segunda === semana)?.rotulo || semana
+
+  return <section className="admin-dashboard">
+    <section className="panel admin-filtros">
+      <div className="admin-topo">
+        <div>
+          <h2>Meu resumo semanal</h2>
+          <p className="admin-sub">Seus atendimentos na Retenção e em Novos cadastros, tópicos relatados e lista de quem você chamou.</p>
+        </div>
+        <span className="pill">Semana · {rotuloSemana}</span>
+      </div>
+      <div className="toolbar filtros-central">
+        <label>Semana de atendimentos<select value={semana} onChange={e => setSemana(e.target.value)}>
+          {semanas.map(({ segunda, rotulo }) => <option key={segunda} value={segunda}>{rotulo}</option>)}
+        </select></label>
+      </div>
+    </section>
+    <BlocoInsightsTopicos db={db} semana={semana} rotuloSemana={rotuloSemana} autor={null} versao={versao} modoColaborador nomeUsuario={perfil?.nome} abrirCaso={abrirCaso} irParaNovos={irParaNovos}/>
+  </section>
+}
 
 function useConsulta(db, nome, parametros, versao) {
   const chave = JSON.stringify(parametros)
@@ -114,7 +361,7 @@ export function MeuDia({ db, versao, abrir }) {
   </section>
 }
 
-export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, gerenciar }) {
+export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, gerenciar, irParaNovos }) {
   const [semana,setSemana] = useState(()=>segundaFeira(hoje()))
   const [autor,setAutor] = useState('')
   const [praca,setPraca] = useState('')
@@ -338,6 +585,9 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
           </div> : <p className="sem-registro">{temComparativo ? 'Importe ao menos 2 semanas fechadas para visualizar o comparativo.' : 'Execute o SQL Ativar-Resumo-Administrativo.sql no Supabase para liberar este bloco.'}</p>}
         </section>
       </div>
+
+      {/* Insights por Tópicos + Novos cadastros + Lista paginada da semana */}
+      <BlocoInsightsTopicos db={db} semana={semana} rotuloSemana={rotuloSemana} autor={autor} versao={versao} abrirCaso={abrir} irParaNovos={irParaNovos}/>
 
       {/* Fila imediata */}
       <section className="panel">

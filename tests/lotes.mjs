@@ -255,4 +255,29 @@ assert.equal(aposReabertura[0].responsavel_id,outro)
 assert.equal(aposReabertura[0].ultima_semana,'2026-W49')
 assert.equal(aposReabertura[0].prioridade_atual,'Alta')
 console.log('PASS: caso único por entregador (mesclagem de duplicados sem perda de histórico + reabertura automática do mesmo card na sincronização semanal).')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261203002100_resumo_semanal_topicos.sql',repo),'utf8'))
+await as(outro)
+await query("select registrar_contato('C1','WhatsApp','Respondeu','Entregador relatou pouca demanda na região','manter',null,'em_contato',null)")
+await query("select registrar_contato_novo_entregador($1,'WhatsApp','Dúvida no app/cadastro','Erro no login do aplicativo','manter',null,'em_contato','Problema no app / cadastro')",[idN1])
+const insightsOutro=(await query("select resumo_semanal_insights((now() at time zone 'America/Sao_Paulo')::date, null) d"))[0].d
+assert.equal(insightsOutro.resumo.retencao_entregadores,1)
+assert.equal(insightsOutro.resumo.novos_entregadores,1)
+assert.equal(insightsOutro.resumo.total_chamados,2)
+assert.ok(insightsOutro.topicos.some(t=>t.topico==='Pouca demanda / baixos ganhos'))
+assert.ok(insightsOutro.topicos.some(t=>t.topico==='Problema no app / cadastro'))
+// Colaborador comum só vê seus próprios dados mesmo se passar outro autor
+const insightsOutroTentandoSamuel=(await query("select resumo_semanal_insights((now() at time zone 'America/Sao_Paulo')::date, $1) d",[samuel]))[0].d
+assert.equal(insightsOutroTentandoSamuel.por_colaborador.length,1)
+assert.equal(insightsOutroTentandoSamuel.por_colaborador[0].id,outro)
+const chamadosOutro=(await query("select chamados_da_semana((now() at time zone 'America/Sao_Paulo')::date, null, 'todos', 'Pouca demanda / baixos ganhos', null, 0) d"))[0].d
+assert.equal(chamadosOutro.total,1)
+assert.equal(chamadosOutro.itens[0].origem,'retencao')
+await as(supervisor)
+const insightsSup=(await query("select resumo_semanal_insights((now() at time zone 'America/Sao_Paulo')::date, null) d"))[0].d
+assert.ok(insightsSup.por_colaborador.length>=2)
+const chamadosNovos=(await query("select chamados_da_semana((now() at time zone 'America/Sao_Paulo')::date, null, 'novos', null, null, 0) d"))[0].d
+assert.ok(chamadosNovos.total>=2)
+console.log('PASS: resumo semanal por tópicos (detecção automática + explícito), visão individual isolada do colaborador e listagem paginada (Retenção + Novos cadastros).')
 await db.close()
