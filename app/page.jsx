@@ -384,6 +384,27 @@ function CRM({usuario,conta}) {
     } catch(e) {setErro(e.message)}
     finally {setOcupado(false)}
   }
+  async function pegarCasoAtivo(casoAtivo) {
+    if (ocupado) return
+    setOcupado(true);setErro('');setAviso('')
+    try {
+      const {error}=await db.rpc('pegar_caso_aberto',{p_caso_ativo_id:casoAtivo.id})
+      if (error) {
+        if (error.code==='PGRST202') throw Error('Execute o SQL Ativar-Pegar-Caso-Aberto.sql no Supabase para liberar esta ação.')
+        throw error
+      }
+      reler(v=>v+1);central.atualizar()
+      setAviso('Caso '+casoAtivo.id.slice(0,12)+' adicionado à sua carteira.')
+      const [hist,origem]=await Promise.all([
+        carregarHistoricoCaso(casoAtivo.id),
+        db.from('casos').select('dados_origem').eq('id',casoAtivo.id).maybeSingle(),
+      ])
+      if (!origem.error && origem.data) {
+        setDetalhe({caso:{...casoAtivo,responsavel_id:usuario,dados_origem:origem.data.dados_origem},evolucao:hist.evolucao,contatos:hist.contatos,totalCiclos:hist.totalCiclos,casoAtivo:null})
+      } else setDetalhe(null)
+    } catch(e) {setErro(e.message)}
+    finally {setOcupado(false)}
+  }
 
   return <div className={perfil?'crm-shell':'crm-inicial'}>
     {perfil&&<MenuLateral perfil={perfil} aba={aba} navegar={navegar} resumo={central.resumo} foto={conta?.user_metadata?.foto_perfil}/>}
@@ -502,7 +523,7 @@ function CRM({usuario,conta}) {
               {detalhe.carregando ? <p role="status">Carregando dados e histórico…</p> :
                 <><p role="alert">{detalhe.erro}</p><button onClick={()=>abrir(detalhe.caso)}>Tentar novamente</button></>}
             </section>
-          : <Detalhe {...detalhe} ocupado={ocupado} supervisor={supervisor} equipe={equipe} salvar={salvar} alternarDestaque={alternarDestaque} abrirOutro={abrir} enviarCasoAtivo={enviarCasoAtivo}/>}
+          : <Detalhe {...detalhe} ocupado={ocupado} supervisor={supervisor} equipe={equipe} salvar={salvar} alternarDestaque={alternarDestaque} abrirOutro={abrir} enviarCasoAtivo={enviarCasoAtivo} pegarCasoAtivo={pegarCasoAtivo}/>}
       </PainelCaso>}
     </>}
   </main></div>
@@ -599,7 +620,7 @@ function Paginacao({coluna,mudar}) {
   </div>
 }
 
-function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo}) {
+function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo,pegarCasoAtivo}) {
   const [acao,setAcao]=useState('manter')
   const [copiaNumero,setCopiaNumero]=useState('')
   const ultima=evolucao[0]
@@ -637,9 +658,14 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
     {!caso.aberto && casoAtivo && <article className="bloco-verificacao">
       <h3>Este entregador já possui um caso aberto mais recente</h3>
       <p><b>{casoAtivo.id}</b> · Etapa: <b>{etapas[casoAtivo.etapa] || casoAtivo.etapa}</b> · Responsável: <b>{casoAtivo.responsavel_nome}</b> · Semana {casoAtivo.ultima_semana || casoAtivo.semana_entrada} (<Badge valor={casoAtivo.prioridade_atual || casoAtivo.prioridade}/>)</p>
-      <p><small>As atualizações semanais (queda ou melhora) ficam vinculadas ao caso aberto mais recente. Use os botões abaixo para acompanhar ou enviar esse caso para a colaboradora.</small></p>
+      <p><small>{!casoAtivo.responsavel_id
+        ? 'As atualizações semanais (queda ou melhora) ficam vinculadas a este caso aberto. Como ele está sem responsável, você pode pegá-lo para a sua carteira.'
+        : casoAtivo.pode_abrir
+          ? 'As atualizações semanais (queda ou melhora) ficam vinculadas ao caso aberto mais recente.'
+          : 'Este caso aberto está na carteira de '+casoAtivo.responsavel_nome+'. Caso precise assumir este entregador, solicite a transferência ao supervisor.'}</small></p>
       <div className="toolbar">
         {casoAtivo.pode_abrir && <button type="button" disabled={ocupado} onClick={()=>abrirOutro(casoAtivo)}>Abrir caso aberto ({casoAtivo.id.slice(0,12)})</button>}
+        {!casoAtivo.responsavel_id && !supervisor && <button type="button" className="primary" disabled={ocupado} onClick={()=>pegarCasoAtivo(casoAtivo)}>Pegar caso ({casoAtivo.id.slice(0,12)})</button>}
         {supervisor && caso.responsavel_id && casoAtivo.responsavel_id!==caso.responsavel_id && equipe?.some(c=>c.id===caso.responsavel_id) && <button type="button" className="primary" disabled={ocupado} onClick={()=>{
           const nomeDestino=equipe.find(c=>c.id===caso.responsavel_id)?.nome || 'colaboradora'
           enviarCasoAtivo(casoAtivo,caso.responsavel_id,nomeDestino)
@@ -667,7 +693,7 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
       </tr>)}</tbody></table></div>
     <h3>Histórico de contatos ({contatos.length})</h3>
     {contatos.length?<div className="historico-fluxo">{contatos.map(c=><p key={c.id} className="historico-item">{c.caso_id && c.caso_id!==caso.id && <><span className="badge badge-hist-etapa">Ciclo anterior · {c.caso_id.slice(0,12)}</span> </>}{c.autor_nome && <><b>{c.autor_nome}</b> · </>}<b>{c.resultado}</b> · {c.canal} · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{c.observacao && <><br/>{c.observacao}</>}</p>)}</div>:<p>Nenhum contato registrado.</p>}
-    <form key={caso.id+'-'+caso.etapa} onSubmit={e=>{
+    {(!casoAtivo || caso.aberto) && <form key={caso.id+'-'+caso.etapa} onSubmit={e=>{
       e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget))
       salvar('registrar_contato',{p_id:caso.id,p_canal:d.canal,p_resultado:d.resultado,p_observacao:d.obs,p_acao:acao,p_data:d.data||null,p_etapa:d.etapa},caso.aberto?'Contato registrado.':'Atendimento registrado e etapa atualizada.')
     }}>
@@ -681,6 +707,6 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
         {acao==='agendar' && <label>Data<input name="data" type="date" required/></label>}
       </div><label>Observação<textarea name="obs" maxLength={3000}/></label>
       <button className="primary" disabled={ocupado}>{caso.aberto?'Salvar atendimento':'Salvar e atualizar etapa'}</button>
-    </form>
+    </form>}
   </section>
 }
