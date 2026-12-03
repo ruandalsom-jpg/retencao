@@ -328,14 +328,22 @@ function CRM({usuario,conta}) {
     } catch(e) {setErro(e.message)}
     finally {setOcupado(false)}
   }
+  async function carregarHistoricoCaso(casoId) {
+    const {data,error}=await db.rpc('historico_completo_entregador',{p_caso_id:casoId})
+    if (!error && data) return {evolucao:data.evolucao||[],contatos:data.contatos||[],totalCiclos:data.total_ciclos||1}
+    const [e,c]=await Promise.all([
+      lerHistorico(()=>db.from('evolucao_semanal').select('semana,prioridade,indicadores').eq('caso_id',casoId).order('semana',{ascending:false})),
+      lerHistorico(()=>db.from('contatos').select('id,canal,resultado,observacao,criado_em,retorno').eq('caso_id',casoId).order('id',{ascending:false})),
+    ])
+    return {evolucao:e,contatos:c,totalCiclos:1}
+  }
   async function abrir(caso) {
     if (ocupado) return
     setDetalhe({caso,carregando:true})
     setOcupado(true);setErro('')
     try {
-      const [e,c,origem,ativoRes]=await Promise.all([
-        lerHistorico(()=>db.from('evolucao_semanal').select('semana,prioridade,indicadores').eq('caso_id',caso.id).order('semana',{ascending:false})),
-        lerHistorico(()=>db.from('contatos').select('id,canal,resultado,observacao,criado_em,retorno').eq('caso_id',caso.id).order('id',{ascending:false})),
+      const [hist,origem,ativoRes]=await Promise.all([
+        carregarHistoricoCaso(caso.id),
         db.from('casos').select('dados_origem').eq('id',caso.id).maybeSingle(),
         caso.aberto ? Promise.resolve({data:null,error:null}) : db.rpc('caso_aberto_do_entregador',{p_caso_id:caso.id}),
       ])
@@ -346,7 +354,7 @@ function CRM({usuario,conta}) {
         if(!error){reler(v=>v+1);central.atualizar()}
       }
       setDetalhe(atual=>atual?.caso.id===caso.id
-        ? {caso:{...caso,dados_origem:origem.data.dados_origem},evolucao:e,contatos:c,casoAtivo:ativoRes?.error?null:ativoRes?.data||null}
+        ? {caso:{...caso,dados_origem:origem.data.dados_origem},evolucao:hist.evolucao,contatos:hist.contatos,totalCiclos:hist.totalCiclos,casoAtivo:ativoRes?.error?null:ativoRes?.data||null}
         : atual)
     } catch(e) {
       setDetalhe(atual=>atual?.caso.id===caso.id
@@ -366,13 +374,12 @@ function CRM({usuario,conta}) {
       if (error) throw error
       reler(v=>v+1);central.atualizar()
       setAviso('Caso aberto '+casoAtivo.id+' enviado para '+destinoNome+'.')
-      const [e,c,origem]=await Promise.all([
-        lerHistorico(()=>db.from('evolucao_semanal').select('semana,prioridade,indicadores').eq('caso_id',casoAtivo.id).order('semana',{ascending:false})),
-        lerHistorico(()=>db.from('contatos').select('id,canal,resultado,observacao,criado_em,retorno').eq('caso_id',casoAtivo.id).order('id',{ascending:false})),
+      const [hist,origem]=await Promise.all([
+        carregarHistoricoCaso(casoAtivo.id),
         db.from('casos').select('dados_origem').eq('id',casoAtivo.id).maybeSingle(),
       ])
       if (!origem.error && origem.data) {
-        setDetalhe({caso:{...casoAtivo,responsavel_id:destinoId,dados_origem:origem.data.dados_origem},evolucao:e,contatos:c,casoAtivo:null})
+        setDetalhe({caso:{...casoAtivo,responsavel_id:destinoId,dados_origem:origem.data.dados_origem},evolucao:hist.evolucao,contatos:hist.contatos,totalCiclos:hist.totalCiclos,casoAtivo:null})
       } else setDetalhe(null)
     } catch(e) {setErro(e.message)}
     finally {setOcupado(false)}
@@ -592,7 +599,7 @@ function Paginacao({coluna,mudar}) {
   </div>
 }
 
-function Detalhe({caso,contatos,evolucao,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo}) {
+function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo}) {
   const [acao,setAcao]=useState('manter')
   const [copiaNumero,setCopiaNumero]=useState('')
   const ultima=evolucao[0]
@@ -653,13 +660,13 @@ function Detalhe({caso,contatos,evolucao,casoAtivo,ocupado,supervisor,equipe,sal
     {ultima && <><h3>Última semana registrada · {ultima.semana}</h3>
       <p>{ind?.motivo || caso.motivo} · {ultima.prioridade}</p>
       <div className="cards">{[['Horas online','horas_online'],['Pedidos','pedidos'],['Ofertas','ofertas'],['Rejeição','rejeicao_pct']].map(([nome,tipo])=><article key={tipo}><small>{nome}</small><strong>{indicador(ind?.[tipo],tipo)}</strong></article>)}</div></>}
-    <h3>Evolução semanal</h3>
+    <h3>Evolução semanal{totalCiclos>1 && <small> · histórico unificado ({totalCiclos} ciclos do entregador)</small>}</h3>
     <div className="table"><table><thead><tr><th>Semana</th><th>Prioridade</th><th>Horas online</th><th>Pedidos</th><th>Ofertas</th><th>Rejeição (%)</th><th>Semanas sem produção</th></tr></thead>
-      <tbody>{evolucao.map(e=><tr key={e.semana}><td>{e.semana}</td><td><Badge valor={e.prioridade}/></td>
+      <tbody>{evolucao.map(e=><tr key={e.semana}><td>{e.semana}{e.caso_id && e.caso_id!==caso.id && <small className="block">{e.caso_id.slice(0,12)}</small>}</td><td><Badge valor={e.prioridade}/></td>
         {['horas_online','pedidos','ofertas','rejeicao_pct','semanas_inativo'].map(k=><td key={k}>{indicador(e.indicadores?.[k],k)}</td>)}
       </tr>)}</tbody></table></div>
-    <h3>Histórico de contatos</h3>
-    {contatos.length?contatos.map(c=><p key={c.id}><b>{c.resultado}</b> · {c.canal} · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}<br/>{c.observacao}</p>):<p>Nenhum contato registrado.</p>}
+    <h3>Histórico de contatos ({contatos.length})</h3>
+    {contatos.length?<div className="historico-fluxo">{contatos.map(c=><p key={c.id} className="historico-item">{c.caso_id && c.caso_id!==caso.id && <><span className="badge badge-hist-etapa">Ciclo anterior · {c.caso_id.slice(0,12)}</span> </>}{c.autor_nome && <><b>{c.autor_nome}</b> · </>}<b>{c.resultado}</b> · {c.canal} · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{c.observacao && <><br/>{c.observacao}</>}</p>)}</div>:<p>Nenhum contato registrado.</p>}
     <form key={caso.id+'-'+caso.etapa} onSubmit={e=>{
       e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget))
       salvar('registrar_contato',{p_id:caso.id,p_canal:d.canal,p_resultado:d.resultado,p_observacao:d.obs,p_acao:acao,p_data:d.data||null,p_etapa:d.etapa},caso.aberto?'Contato registrado.':'Atendimento registrado e etapa atualizada.')
