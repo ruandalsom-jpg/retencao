@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState } from 'react'
+import { DecoracaoNatal } from './natal'
 
 const ContextoTema=createContext(null)
 export function TemaProvider({children}) {
@@ -22,7 +23,7 @@ export function TemaProvider({children}) {
     aplicar(novo)
     try {localStorage.setItem('retencao-tema',novo)} catch {}
   }
-  return <ContextoTema.Provider value={{tema,alternar}}>{children}</ContextoTema.Provider>
+  return <ContextoTema.Provider value={{tema,alternar}}><DecoracaoNatal/>{children}</ContextoTema.Provider>
 }
 
 export function AlternarTema() {

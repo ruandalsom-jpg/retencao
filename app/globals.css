@@ -336,3 +336,207 @@ main>.aviso{position:fixed;right:20px;bottom:64px;z-index:5;max-width:calc(100vw
 .item-topico.topico-ativo{background:var(--ativo);border-color:var(--destaque)}
 .topico-exemplos{display:flex;flex-direction:column;gap:3px;margin-top:4px;padding-left:14px;border-left:2px solid var(--borda)}
 .topico-exemplos small{font-size:12px;color:var(--secundario);line-height:1.35}
+
+/* ================= TEMA NATALINO ================= */
+:root[data-natal=ativo]{
+  --pagina:#fcf6f2;
+  --superficie:#ffffff;
+  --campo:#fdf9f6;
+  --painel:#faf3ee;
+  --coluna:#f2eae4;
+  --navegacao:#f3e8e2;
+  --ativo:#e6f4ea;
+  --borda:#e8d5cc;
+  --borda-campo:#d9bfb3;
+  --borda-card:#e4cfc5;
+  --destaque:#c41e3a;
+  --link:#146b3a;
+  --link-ativo:#9e162e;
+  --link-caso:#b71c36;
+  --diagnostico:#fdf0f2;
+  --borda-verde:#e8b4bc;
+  --hover:#f7ebe5;
+  --linha-hover:#fcf0ed;
+  --linha:#faf4f0;
+  --contador:#f2e2dc;
+}
+:root[data-tema=escuro][data-natal=ativo]{
+  --pagina:#0c1519;
+  --superficie:#142127;
+  --campo:#0f1a20;
+  --painel:#101c22;
+  --coluna:#17262d;
+  --navegacao:#17262d;
+  --ativo:#163829;
+  --borda:#2b3f47;
+  --borda-campo:#3c535d;
+  --borda-card:#2e444d;
+  --destaque:#e63950;
+  --link:#4ade80;
+  --link-ativo:#ff6b7d;
+  --link-caso:#ff7588;
+  --diagnostico:#27171c;
+  --borda-verde:#6e2c39;
+  --hover:#1d3038;
+  --linha-hover:#1c2d36;
+  --linha:#16242b;
+  --contador:#223640;
+}
+
+:root[data-natal=ativo] body{padding-top:26px}
+:root[data-natal=ativo] .menu-lateral{top:26px;height:calc(100dvh - 26px);border-right:1px solid var(--borda)}
+:root[data-natal=ativo] .menu-lateral .menu-marca b::after{content:' 🎄';font-size:14px}
+:root[data-natal=ativo] button.primary{
+  background:linear-gradient(135deg,#c41e3a 0%,#9e162e 100%);
+  border-color:#9e162e;
+  box-shadow:0 2px 10px rgba(196,30,58,.24);
+}
+:root[data-natal=ativo] button.primary:hover:not(:disabled){
+  background:linear-gradient(135deg,#d92543 0%,#b21833 100%);
+  border-color:#f4c430;
+}
+:root[data-natal=ativo] article{border-top-color:#c41e3a}
+:root[data-natal=ativo] .brand::before{content:'✨ ';font-size:13px}
+:root[data-natal=ativo] .resumo-banner{
+  border-color:#e8b4bc;
+  background:linear-gradient(115deg,#fdf0f2 0%,#f0f9f4 100%);
+}
+:root[data-tema=escuro][data-natal=ativo] .resumo-banner{
+  border-color:#5e2935;
+  background:linear-gradient(115deg,#27171c 0%,#122b22 100%);
+}
+
+/* Pisca-pisca no topo */
+.natal-pisca-pisca{
+  position:fixed;
+  top:0;
+  left:0;
+  right:0;
+  height:34px;
+  pointer-events:none;
+  z-index:60;
+  overflow:hidden;
+}
+.natal-fio{
+  display:flex;
+  justify-content:space-around;
+  align-items:flex-start;
+  list-style:none;
+  margin:0;
+  padding:0 8px;
+  border-top:3px solid #1b4332;
+  border-radius:0 0 50% 50% / 0 0 8px 8px;
+  box-shadow:0 2px 6px rgba(0,0,0,.08);
+}
+.natal-lampada{
+  position:relative;
+  width:11px;
+  height:17px;
+  margin-top:3px;
+  border-radius:50% 50% 55% 55%;
+  background:var(--lamp-cor);
+  box-shadow:0 0 10px 2px var(--lamp-cor),0 0 22px 3px color-mix(in srgb,var(--lamp-cor) 55%,transparent);
+  animation:natal-piscar 1.8s ease-in-out infinite alternate;
+  animation-delay:var(--lamp-atraso);
+}
+.natal-lampada::before{
+  content:'';
+  position:absolute;
+  top:-4px;
+  left:2.5px;
+  width:6px;
+  height:5px;
+  border-radius:2px 2px 0 0;
+  background:#1b4332;
+}
+.natal-lampada::after{
+  content:'';
+  position:absolute;
+  top:3px;
+  left:3px;
+  width:3px;
+  height:5px;
+  border-radius:50%;
+  background:rgba(255,255,255,.7);
+}
+@keyframes natal-piscar{
+  0%,35%{opacity:.38;filter:brightness(.75);transform:scale(.95)}
+  65%,100%{opacity:1;filter:brightness(1.18);transform:scale(1.06)}
+}
+
+/* Papai Noel passando no trenó */
+.natal-papai-noel{
+  position:fixed;
+  top:26px;
+  left:-260px;
+  pointer-events:none;
+  z-index:55;
+  filter:drop-shadow(0 4px 10px rgba(0,0,0,.22));
+  animation:natal-voo-treno 26s linear infinite;
+}
+@keyframes natal-voo-treno{
+  0%{transform:translate3d(-260px,0,0) rotate(-2deg);opacity:0}
+  3%{opacity:1}
+  12%{transform:translate3d(24vw,12px,0) rotate(2deg);opacity:1}
+  24%{transform:translate3d(52vw,-6px,0) rotate(-3deg);opacity:1}
+  36%{transform:translate3d(82vw,10px,0) rotate(2deg);opacity:1}
+  48%{transform:translate3d(calc(100vw + 300px),-4px,0) rotate(-1deg);opacity:1}
+  50%,100%{transform:translate3d(calc(100vw + 300px),-4px,0);opacity:0}
+}
+
+/* Flocos de neve suaves */
+.natal-neve{
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  z-index:50;
+  overflow:hidden;
+}
+.natal-floco{
+  position:absolute;
+  top:-24px;
+  color:#d97777;
+  opacity:.32;
+  user-select:none;
+  animation-name:natal-cair-neve;
+  animation-timing-function:linear;
+  animation-iteration-count:infinite;
+}
+:root[data-tema=escuro] .natal-floco{color:#e2f1ff;opacity:.45}
+@keyframes natal-cair-neve{
+  0%{transform:translate3d(0,0,0) rotate(0deg)}
+  50%{transform:translate3d(18px,52vh,0) rotate(180deg)}
+  100%{transform:translate3d(-12px,106vh,0) rotate(360deg)}
+}
+
+/* Botão flutuante para ligar/desligar decoração natalina */
+.natal-toggle{
+  position:fixed;
+  right:16px;
+  bottom:16px;
+  z-index:65;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 12px;
+  border-radius:999px;
+  font-size:12.5px;
+  font-weight:700;
+  background:var(--superficie);
+  color:var(--texto);
+  border:1px solid var(--borda);
+  box-shadow:0 4px 14px rgba(0,0,0,.12);
+}
+.natal-toggle.ligado{
+  border-color:#c41e3a;
+  color:#c41e3a;
+}
+:root[data-tema=escuro] .natal-toggle.ligado{
+  border-color:#f4c430;
+  color:#ffd166;
+}
+
+@media (prefers-reduced-motion: reduce){
+  .natal-lampada,.natal-papai-noel,.natal-floco{animation:none}
+  .natal-papai-noel,.natal-neve{display:none}
+}
