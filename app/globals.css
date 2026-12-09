@@ -540,3 +540,69 @@ main>.aviso{position:fixed;right:20px;bottom:64px;z-index:5;max-width:calc(100vw
   .natal-lampada,.natal-papai-noel,.natal-floco{animation:none}
   .natal-papai-noel,.natal-neve{display:none}
 }
+
+/* ================= DASHBOARD EXECUTIVO COMPACTO ================= */
+.exec-dashboard{display:flex;flex-direction:column;gap:14px}
+.exec-filtros{padding:16px 20px;margin:0}
+.exec-topo{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.exec-topo h2{margin:0;font-size:20px;letter-spacing:-.02em}
+.exec-semana-tag{font-size:13.5px;font-weight:600;color:var(--secundario)}
+.btn-ocultar-colab{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:6px 11px;font-weight:600}
+.exec-ocultos-box{margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--campo);border:1px solid var(--borda);display:flex;flex-direction:column;gap:10px}
+.exec-ocultos-topo{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.exec-ocultos-topo button{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:4px 9px}
+.exec-ocultos-lista{display:flex;flex-wrap:wrap;gap:8px}
+.exec-oculto-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--superficie);border:1px solid var(--borda);font-size:12.5px;cursor:pointer;color:var(--texto)}
+.exec-oculto-chip.oculto{opacity:.65;text-decoration:line-through;border-style:dashed}
+
+.exec-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.exec-kpi{background:var(--campo);border:1px solid var(--borda);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.exec-kpi small{font-size:13px;color:var(--secundario);font-weight:500}
+.exec-kpi strong{font-size:32px;line-height:1.1;margin:0;font-weight:700;font-variant-numeric:tabular-nums;color:var(--texto)}
+.exec-kpi strong.exec-num-vermelho{color:#dc2626}
+:root[data-tema=escuro] .exec-kpi strong.exec-num-vermelho{color:#f87171}
+
+.exec-bloco{padding:18px 20px;margin:0}
+.exec-bloco h3{margin:0 0 14px;font-size:16px;font-weight:600;color:var(--texto)}
+.exec-topo-bloco{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.exec-topo-bloco h3{margin:0}
+.exec-topo-bloco button{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:4px 10px}
+
+.exec-duplo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.exec-barras{display:flex;flex-direction:column;gap:10px}
+.exec-barra-linha{display:grid;grid-template-columns:138px 1fr 78px;align-items:center;gap:12px;font-size:13.5px}
+.exec-barras-motivos .exec-barra-linha{grid-template-columns:175px 1fr 44px}
+.exec-barra-linha.clicavel{padding:4px 6px;margin:-4px -6px;border-radius:8px;cursor:pointer;transition:background .15s}
+.exec-barra-linha.clicavel:hover{background:var(--campo)}
+.exec-barra-linha.clicavel.ativa{background:var(--ativo)}
+.exec-barra-rotulo{color:var(--texto);line-height:1.25}
+.exec-barra-trilha{height:11px;border-radius:999px;background:var(--contador);overflow:hidden}
+.exec-barra-fill{height:100%;border-radius:999px;transition:width .3s ease}
+.exec-barra-fill.azul{background:#2563eb}
+.exec-barra-fill.vermelho{background:#e11d48}
+.exec-barra-valor{text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--secundario);white-space:nowrap}
+.exec-barra-valor-curto{font-weight:600;color:var(--texto)}
+.exec-nota{margin:12px 0 0;font-size:12.5px;color:var(--secundario)}
+
+.exec-colab-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:10px}
+.exec-colab-card{position:relative;background:var(--superficie);border:1px solid var(--borda);border-radius:12px;padding:14px 10px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s}
+.exec-colab-card:hover{border-color:#94a3b8;transform:translateY(-1px)}
+.exec-colab-card.destaque-taxa{border:2px solid #2563eb;box-shadow:0 2px 10px rgba(37,99,235,.12)}
+.exec-colab-card.selecionado{background:var(--ativo);border-color:var(--destaque)}
+.exec-colab-card b{font-size:14.5px;color:var(--texto)}
+.exec-colab-card small{font-size:12px;color:var(--secundario)}
+.exec-colab-card strong{font-size:24px;line-height:1.15;margin:4px 0 2px;font-variant-numeric:tabular-nums;color:var(--texto)}
+.exec-colab-sub{font-size:11.5px;color:var(--secundario)}
+.exec-colab-card.destaque-taxa .exec-colab-sub{color:#2563eb;font-weight:600}
+:root[data-tema=escuro] .exec-colab-card.destaque-taxa .exec-colab-sub{color:#60a5fa}
+.exec-colab-hide{position:absolute;top:6px;right:6px;border:0;background:transparent;padding:4px;border-radius:6px;color:var(--secundario);opacity:0;transition:opacity .15s,background .15s}
+.exec-colab-card:hover .exec-colab-hide,.exec-colab-hide:focus-visible{opacity:1}
+.exec-colab-hide:hover{background:var(--hover);color:var(--texto)}
+
+@media(max-width:900px){
+  .exec-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .exec-duplo{grid-template-columns:1fr;gap:20px}
+}
+@media(max-width:560px){
+  .exec-barra-linha,.exec-barras-motivos .exec-barra-linha{grid-template-columns:110px 1fr 64px;gap:8px;font-size:12.5px}
+}

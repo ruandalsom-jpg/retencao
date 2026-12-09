@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { PhoneCall, MessageCircle, TrendingUp, ShieldCheck, Sparkles, Clock, AlertTriangle, Users, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter } from 'lucide-react'
+import { PhoneCall, MessageCircle, TrendingUp, ShieldCheck, Sparkles, Clock, AlertTriangle, Users, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter, EyeOff, Eye } from 'lucide-react'
 import { hoje } from './operacao.mjs'
 
 function segundaFeira(data) {
@@ -361,240 +361,331 @@ export function MeuDia({ db, versao, abrir }) {
   </section>
 }
 
+const nomeCurtoTopico = {
+  'Pouca demanda / baixos ganhos': 'Baixos ganhos',
+  'Problema no veículo': 'Veículo',
+  'Problema no app / cadastro': 'App / cadastro',
+  'Indisponibilidade / saúde / pessoal': 'Saúde / pessoal',
+  'Mudou de atividade / outra plataforma': 'Outra plataforma',
+  'Aguardando 1ª rota / ativação': '1ª rota / ativação',
+  'Sem retorno / não atendeu': 'Sem retorno / não atendeu',
+  'Outro': 'Outro',
+}
+const nomeCurtoResultado = r => r === 'Solicitou retorno' ? 'Pediu retorno' : r
+const primeiroNome = nome => String(nome || '').trim().split(/\s+/)[0] || '—'
+const semanaCurta = s => String(s || '').replace(/^\d{4}-/, '')
+
 export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, gerenciar, irParaNovos }) {
-  const [semana,setSemana] = useState(()=>segundaFeira(hoje()))
-  const [autor,setAutor] = useState('')
-  const [praca,setPraca] = useState('')
-  const [prioridade,setPrioridade] = useState('')
-  const consulta = useConsulta(db,'painel_atendimentos',{
-    p_semana:semana,p_autor:autor||null,p_praca:praca.trim()||null,p_prioridade:prioridade||null,
-  },versao)
+  const [semana, setSemana] = useState(() => segundaFeira(hoje()))
+  const [autor, setAutor] = useState('')
+  const [praca, setPraca] = useState('')
+  const [prioridade, setPrioridade] = useState('')
+  const [ocultos, setOcultos] = useState([])
+  const [editandoOcultos, setEditandoOcultos] = useState(false)
+  const [origemLista, setOrigemLista] = useState('todos')
+  const [topicoFiltro, setTopicoFiltro] = useState('')
+  const [buscaLista, setBuscaLista] = useState('')
+  const [paginaLista, setPaginaLista] = useState(0)
+  const [abrirChamados, setAbrirChamados] = useState(false)
+
+  useEffect(() => {
+    try {
+      const salvo = JSON.parse(localStorage.getItem('retencao-dashboard-ocultos') || '[]')
+      if (Array.isArray(salvo)) setOcultos(salvo)
+    } catch {}
+  }, [])
+
+  useEffect(() => {
+    setPaginaLista(0)
+  }, [semana, autor, origemLista, topicoFiltro, buscaLista])
+
+  function alternarOculto(id) {
+    setOcultos(atual => {
+      const proximo = atual.includes(id) ? atual.filter(x => x !== id) : [...atual, id]
+      try { localStorage.setItem('retencao-dashboard-ocultos', JSON.stringify(proximo)) } catch {}
+      return proximo
+    })
+  }
+
+  function mostrarTodos() {
+    setOcultos([])
+    try { localStorage.setItem('retencao-dashboard-ocultos', '[]') } catch {}
+  }
+
+  const consulta = useConsulta(db, 'painel_atendimentos', {
+    p_semana: semana, p_autor: autor || null, p_praca: praca.trim() || null, p_prioridade: prioridade || null,
+  }, versao)
+  const insightsRes = useConsulta(db, 'resumo_semanal_insights', { p_semana: semana, p_autor: autor || null }, versao)
+  const chamadosRes = useConsulta(db, 'chamados_da_semana', {
+    p_semana: semana, p_autor: autor || null, p_origem: origemLista,
+    p_topico: topicoFiltro || null, p_busca: buscaLista.trim() || null, p_pagina: paginaLista,
+  }, versao)
+
   const dados = consulta?.dados
+  const insights = insightsRes?.dados
+  const listaChamados = chamadosRes?.dados
   const semanas = semanasDisponiveis()
   const rotuloSemana = semanas.find(s => s.segunda === semana)?.rotulo || semana
 
-  // Consolidação resiliente (funciona mesmo antes de aplicar o SQL v2)
   const listaEquipe = dados?.equipe || []
-  const colaboradoresVisiveis = listaEquipe.filter(p =>
-    autor || p.papel !== 'supervisor' || Number(p.atendidos) > 0 || Number(p.ativos_total ?? p.ainda_atribuidos ?? 0) > 0
-  ).sort((a, b) => (Number(b.atendidos || 0) - Number(a.atendidos || 0)) || (Number(b.ativos_total ?? b.ainda_atribuidos ?? 0) - Number(a.ativos_total ?? a.ainda_atribuidos ?? 0)) || a.nome.localeCompare(b.nome))
+  const todosColaboradores = listaEquipe
+    .filter(p => autor || p.papel !== 'supervisor' || Number(p.atendidos) > 0 || Number(p.ativos_total ?? p.ainda_atribuidos ?? 0) > 0)
+    .sort((a, b) => (Number(b.atendidos || 0) - Number(a.atendidos || 0)) || (Number(b.voltaram_a_rodar || 0) - Number(a.voltaram_a_rodar || 0)) || a.nome.localeCompare(b.nome))
+
+  const colaboradoresVisiveis = todosColaboradores.filter(p => !ocultos.includes(p.id))
+
+  // Identifica o colaborador com melhor taxa (voltaram / chamou) entre quem chamou > 0 e teve retorno > 0
+  let melhorTaxaId = null
+  let melhorTaxa = 0
+  for (const p of colaboradoresVisiveis) {
+    const ch = Number(p.atendidos || 0)
+    const volt = Number(p.voltaram_a_rodar || 0)
+    if (ch > 0 && volt > 0) {
+      const taxa = volt / ch
+      if (taxa > melhorTaxa) { melhorTaxa = taxa; melhorTaxaId = p.id }
+    }
+  }
 
   const resumo = dados?.resumo_semana || {
     atendidos: listaEquipe.reduce((s, p) => s + Number(p.atendidos || 0), 0),
     tentativas: listaEquipe.reduce((s, p) => s + Number(p.tentativas || 0), 0),
-    responderam: listaEquipe.reduce((s, p) => s + Number(p.resultados?.['Respondeu'] || 0) + Number(p.resultados?.['Solicitou retorno'] || 0) + Number(p.resultados?.['Retornou à operação'] || 0), 0),
-    declararam_retorno: listaEquipe.reduce((s, p) => s + Number(p.resultados?.['Retornou à operação'] || 0), 0),
     resultados: listaEquipe.reduce((acc, p) => {
       for (const [k, v] of Object.entries(p.resultados || {})) acc[k] = (acc[k] || 0) + Number(v || 0)
       return acc
     }, {}),
   }
   const comp = dados?.comparativo_base
-  const temComparativo = !!comp
-  const taxaResp = pct(resumo.responderam, resumo.tentativas)
+  const totalTentativas = Number(resumo.tentativas || 0)
+  const qtdSemResposta = Number(resumo.resultados?.['Sem resposta'] || 0)
+  const pctSemResposta = pct(qtdSemResposta, totalTentativas)
   const resultadosOrdenados = Object.entries(resumo.resultados || {})
     .filter(([, q]) => Number(q) > 0)
     .sort((a, b) => Number(b[1]) - Number(a[1]))
+  const maxResultado = Math.max(1, ...resultadosOrdenados.map(([, q]) => Number(q)))
 
-  return <section className="admin-dashboard">
-    <section className="panel admin-filtros">
-      <div className="admin-topo">
-        <div>
-          <h2>Acompanhamento gerencial</h2>
-          <p className="admin-sub">Visão clara de quem a equipe chamou, resultados registrados e quem voltou a rodar na base.</p>
+  const topicos = insights?.topicos || []
+  const totalMotivos = topicos.reduce((s, t) => s + Number(t.total || 0), 0)
+  const maxMotivo = Math.max(1, ...topicos.map(t => Number(t.total || 0)))
+  const novosCadastrosQtd = insights?.resumo?.novos_entregadores ?? 0
+
+  const evolucaoLinhas = comp?.disponivel ? [
+    { rotulo: 'Melhoraram', valor: Number(comp.melhoraram || 0), cor: 'azul' },
+    { rotulo: 'Pioraram', valor: Number(comp.pioraram || 0), cor: 'vermelho' },
+    { rotulo: 'Saíram do risco', valor: Number(comp.foram_monitoramento || 0), cor: 'azul' },
+    { rotulo: 'Voltaram a rodar', valor: Number(comp.voltaram_a_rodar || 0), cor: 'azul' },
+  ] : []
+  const maxEvolucao = Math.max(1, ...evolucaoLinhas.map(l => l.valor))
+
+  return <section className="exec-dashboard">
+    {/* Barra superior compacta de filtros */}
+    <section className="panel exec-filtros">
+      <div className="exec-topo">
+        <h2>Retenção de Frota{praca.trim() ? ' · ' + praca.trim() : ''}</h2>
+        <div className="toolbar">
+          <span className="exec-semana-tag">{rotuloSemana}</span>
+          <button type="button" className="btn-ocultar-colab" aria-expanded={editandoOcultos} onClick={() => setEditandoOcultos(v => !v)}>
+            <EyeOff size={14} aria-hidden="true"/> Ocultar colaboradores{ocultos.length > 0 ? ' (' + ocultos.length + ')' : ''}
+          </button>
         </div>
-        <span className="pill">Semana · {rotuloSemana}</span>
       </div>
+
       <div className="toolbar filtros-central">
-        <label>Semana de atendimentos<select value={semana} onChange={e=>setSemana(e.target.value)}>
-          {semanas.map(({segunda,rotulo})=><option key={segunda} value={segunda}>{rotulo}</option>)}
+        <label>Semana<select value={semana} onChange={e => setSemana(e.target.value)}>
+          {semanas.map(({ segunda, rotulo }) => <option key={segunda} value={segunda}>{rotulo}</option>)}
         </select></label>
-        <label>Colaborador<select value={autor} onChange={e=>setAutor(e.target.value)}><option value="">Toda a equipe</option>{equipe.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
-        <label>Praça<input value={praca} onChange={e=>setPraca(e.target.value)} placeholder="Todas"/></label>
-        <label>Prioridade atual<select value={prioridade} onChange={e=>setPrioridade(e.target.value)}><option value="">Todas</option><option value="alta">Alta</option><option value="media">Média</option><option value="reativacao">Reativação</option><option value="monitoramento">Monitoramento</option></select></label>
-        {(autor || praca || prioridade) && <button type="button" onClick={()=>{setAutor('');setPraca('');setPrioridade('')}}>Limpar</button>}
+        <label>Colaborador<select value={autor} onChange={e => setAutor(e.target.value)}>
+          <option value="">Toda a equipe</option>
+          {equipe.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
+        </select></label>
+        <label>Praça<input value={praca} onChange={e => setPraca(e.target.value)} placeholder="Todas"/></label>
+        <label>Prioridade<select value={prioridade} onChange={e => setPrioridade(e.target.value)}>
+          <option value="">Todas</option><option value="alta">Alta</option><option value="media">Média</option><option value="reativacao">Reativação</option><option value="monitoramento">Monitoramento</option>
+        </select></label>
+        {(autor || praca || prioridade) && <button type="button" onClick={() => { setAutor(''); setPraca(''); setPrioridade('') }}>Limpar</button>}
       </div>
+
+      {editandoOcultos && <div className="exec-ocultos-box">
+        <div className="exec-ocultos-topo">
+          <small>Marque quem deseja <b>ocultar</b> nos cards de colaboradores abaixo:</small>
+          {ocultos.length > 0 && <button type="button" onClick={mostrarTodos}><Eye size={13} aria-hidden="true"/> Mostrar todos</button>}
+        </div>
+        <div className="exec-ocultos-lista">
+          {todosColaboradores.map(p => {
+            const estaOculto = ocultos.includes(p.id)
+            return <label key={p.id} className={'exec-oculto-chip' + (estaOculto ? ' oculto' : '')}>
+              <input type="checkbox" checked={estaOculto} onChange={() => alternarOculto(p.id)}/>
+              <span>{p.nome}</span>
+            </label>
+          })}
+        </div>
+      </div>}
     </section>
 
     {consulta?.erro ? <p className="erro" role="alert">{consulta.erro}</p> : !dados ? <p role="status">Carregando indicadores…</p> : <>
-      {/* Banner didático de resumo */}
-      <div className="resumo-banner">
-        <Sparkles size={18} className="resumo-banner-icone" aria-hidden="true"/>
-        <p>
-          Na semana <b>{rotuloSemana}</b>, {autor ? <b>{equipe.find(e=>e.id===autor)?.nome || 'o colaborador'}</b> : 'a equipe'} chamou <b>{inteiro(resumo.atendidos)} {Number(resumo.atendidos)===1?'entregador':'entregadores'}</b> ({inteiro(resumo.tentativas)} {Number(resumo.tentativas)===1?'tentativa':'tentativas'}){resumo.tentativas > 0 ? <> com <b>{taxaResp}% de retorno/resposta</b></> : null}.
-          {comp?.disponivel && <> Na base do Power BI (<b>{comp.semana_atual}</b> vs <b>{comp.semana_anterior}</b>), <b>{inteiro(comp.voltaram_a_rodar)} entregadores voltaram a rodar</b> e <b>{inteiro(comp.foram_monitoramento)} saíram do risco</b> (Monitoramento).</>}
-        </p>
-      </div>
-
-      {/* 4 KPI Cards principais */}
-      <div className="kpis-admin">
-        <article className="kpi-card kpi-azul">
-          <div className="kpi-head"><small>Entregadores chamados</small><span className="kpi-icon"><PhoneCall size={16}/></span></div>
+      {/* 1) 4 KPIs enxutos no topo */}
+      <div className="exec-kpis">
+        <div className="exec-kpi">
+          <small>Retenção</small>
           <strong>{inteiro(resumo.atendidos)}</strong>
-          <div className="kpi-meta">
-            <Delta atual={resumo.atendidos} anterior={resumo.atendidos_anterior}/>
-            <small>{inteiro(resumo.tentativas)} tentativas · {inteiro(resumo.declararam_retorno)} declararam retorno</small>
-          </div>
-        </article>
-
-        <article className="kpi-card kpi-roxo">
-          <div className="kpi-head"><small>Taxa de resposta</small><span className="kpi-icon"><MessageCircle size={16}/></span></div>
-          <strong>{resumo.tentativas > 0 ? taxaResp + '%' : '—'}</strong>
-          <div className="kpi-meta">
-            <small>{inteiro(resumo.responderam)} de {inteiro(resumo.tentativas)} contatos responderam, agendaram ou retornaram</small>
-          </div>
-        </article>
-
-        <article className="kpi-card kpi-verde">
-          <div className="kpi-head"><small>Voltaram a rodar (Base)</small><span className="kpi-icon"><TrendingUp size={16}/></span></div>
+        </div>
+        <div className="exec-kpi">
+          <small>Novos cadastros</small>
+          <strong>{inteiro(novosCadastrosQtd)}</strong>
+        </div>
+        <div className="exec-kpi">
+          <small>Sem resposta</small>
+          <strong className="exec-num-vermelho">{totalTentativas > 0 ? pctSemResposta + '%' : '—'}</strong>
+        </div>
+        <div className="exec-kpi">
+          <small>Voltaram a rodar</small>
           <strong>{comp?.disponivel ? inteiro(comp.voltaram_a_rodar) : '—'}</strong>
-          <div className="kpi-meta">
-            {comp?.disponivel
-              ? <><span className="kpi-delta positivo">{comp.semana_anterior} → {comp.semana_atual}</span><small>{inteiro(comp.voltaram_atendidos)} já tinham contato da equipe</small></>
-              : <small>{temComparativo ? 'Importe ao menos 2 semanas para comparar.' : 'Rode Ativar-Resumo-Administrativo.sql no Supabase.'}</small>}
-          </div>
-        </article>
-
-        <article className="kpi-card kpi-ciano">
-          <div className="kpi-head"><small>Saíram do risco (Monitoramento)</small><span className="kpi-icon"><ShieldCheck size={16}/></span></div>
-          <strong>{comp?.disponivel ? inteiro(comp.foram_monitoramento) : '—'}</strong>
-          <div className="kpi-meta">
-            {comp?.disponivel
-              ? <small><span className="txt-verde">▲ {inteiro(comp.melhoraram)} melhoraram</span> · <span className="txt-vermelho">▼ {inteiro(comp.pioraram)} pioraram</span></small>
-              : <small>{temComparativo ? 'Aguardando 2ª semana na base.' : 'Comparativo semanal da base.'}</small>}
-          </div>
-        </article>
+        </div>
       </div>
 
-      {/* Cards Visuais por Colaborador */}
-      <section className="panel">
-        <div className="admin-topo">
+      {/* 2) Painel duplo de barras limpas: Resultado dos atendimentos | Evolução da base */}
+      <section className="panel exec-bloco">
+        <div className="exec-duplo">
           <div>
-            <h2><Users size={18} style={{verticalAlign:'-3px',marginRight:8}} aria-hidden="true"/>Desempenho por colaborador</h2>
-            <p className="admin-sub">Quanto cada colaborador chamou na semana, os resultados obtidos e a evolução real da carteira.</p>
+            <h3>Resultado dos atendimentos ({inteiro(totalTentativas)})</h3>
+            {resultadosOrdenados.length ? <div className="exec-barras">
+              {resultadosOrdenados.map(([nomeRes, qtd]) => {
+                const isVermelho = nomeRes === 'Sem resposta'
+                const largura = Math.max(3, Math.round((Number(qtd) / maxResultado) * 100))
+                return <div key={nomeRes} className="exec-barra-linha">
+                  <span className="exec-barra-rotulo">{nomeCurtoResultado(nomeRes)}</span>
+                  <div className="exec-barra-trilha"><div className={'exec-barra-fill ' + (isVermelho ? 'vermelho' : 'azul')} style={{ width: largura + '%' }}/></div>
+                  <span className="exec-barra-valor">{inteiro(qtd)} · {pct(qtd, totalTentativas)}%</span>
+                </div>
+              })}
+            </div> : <p className="sem-registro">Nenhum contato registrado em {rotuloSemana}.</p>}
+          </div>
+
+          <div>
+            <h3>
+              {comp?.disponivel
+                ? `Evolução da base ${semanaCurta(comp.semana_anterior)} → ${semanaCurta(comp.semana_atual)} (${inteiro(comp.comparados)})`
+                : 'Evolução da base (Power BI)'}
+            </h3>
+            {comp?.disponivel ? <>
+              <div className="exec-barras">
+                {evolucaoLinhas.map(l => {
+                  const largura = Math.max(l.valor > 0 ? 3 : 0, Math.round((l.valor / maxEvolucao) * 100))
+                  return <div key={l.rotulo} className="exec-barra-linha">
+                    <span className="exec-barra-rotulo">{l.rotulo}</span>
+                    <div className="exec-barra-trilha"><div className={'exec-barra-fill ' + l.cor} style={{ width: largura + '%' }}/></div>
+                    <span className="exec-barra-valor">{inteiro(l.valor)} · {pct(l.valor, Math.max(1, comp.comparados))}%</span>
+                  </div>
+                })}
+              </div>
+              <p className="exec-nota">
+                Dos {inteiro(comp.voltaram_a_rodar)} que voltaram, {inteiro(comp.voltaram_atendidos)} tinham contato registrado.
+              </p>
+            </> : <p className="sem-registro">Importe ao menos 2 semanas fechadas para visualizar a evolução da base.</p>}
           </div>
         </div>
-        {!colaboradoresVisiveis.length ? <p>Nenhum colaborador encontrado neste recorte.</p> :
-        <div className="grid-colaboradores">
-          {colaboradoresVisiveis.map(p => {
-            const totalTent = Number(p.tentativas || 0)
-            const resLista = Object.entries(p.resultados || {}).filter(([, q]) => Number(q) > 0)
-              .sort((a, b) => infoResultado(a[0]).ordem - infoResultado(b[0]).ordem)
-            const ativos = p.ativos_total ?? p.ainda_atribuidos ?? 0
-            const pendentes = p.pendentes_na_carteira ?? p.sem_tentativa ?? 0
-            return <article key={p.id} className="card-colaborador">
-              <div className="colab-topo">
-                <div className="colab-id">
-                  <span className="avatar-perfil">{iniciais(p.nome)}</span>
-                  <div>
-                    <h3>{p.nome}</h3>
-                    <small>{inteiro(ativos)} na carteira{Number(p.novos_nao_vistos) > 0 ? ' · ' + inteiro(p.novos_nao_vistos) + ' novos' : ''}</small>
-                  </div>
-                </div>
-                <div className="colab-badges">
-                  {Number(p.vencidos) > 0 && <span className="badge badge-vencido" title="Retornos vencidos"><AlertTriangle size={11} style={{verticalAlign:'-1px',marginRight:3}}/>{inteiro(p.vencidos)} venc.</span>}
-                  {p.mediana_horas !== null && p.mediana_horas !== undefined && <span className="badge" title="Tempo mediano até a 1ª tentativa"><Clock size={11} style={{verticalAlign:'-1px',marginRight:3}}/>{numero(p.mediana_horas)} h</span>}
-                </div>
-              </div>
+      </section>
 
-              <div className="colab-metricas">
-                <div>
-                  <small>Chamou</small>
-                  <b>{inteiro(p.atendidos)}</b>
-                  <span>{inteiro(totalTent)} {totalTent===1?'contato':'contatos'}</span>
-                </div>
-                <div>
-                  <small>Voltaram</small>
-                  <b className={Number(p.voltaram_a_rodar) > 0 ? 'txt-verde' : ''}>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</b>
-                  <span>{comp?.disponivel ? '▲ ' + inteiro(p.melhoraram) + ' melhor.' : 'na base'}</span>
-                </div>
-                <div>
-                  <small>Sem 1º contato</small>
-                  <b className={Number(pendentes) > 0 ? 'txt-amarelo' : ''}>{inteiro(pendentes)}</b>
-                  <span>{inteiro(p.hoje)} {Number(p.hoje)===1?'retorno':'retornos'} hoje</span>
-                </div>
-              </div>
-
-              <div className="colab-resultados">
-                {totalTent > 0 ? <>
-                  <div className="barra-empilhada" role="img" aria-label={'Resultados de ' + p.nome}>
-                    {resLista.map(([nomeRes, qtd]) => <span key={nomeRes} title={nomeRes + ': ' + qtd}
-                      style={{ width: (Number(qtd) / totalTent * 100) + '%', background: infoResultado(nomeRes).cor }}/>)}
-                  </div>
-                  <div className="chips-resultado">
-                    {resLista.map(([nomeRes, qtd]) => <span key={nomeRes} className="chip-res">
-                      <i style={{ background: infoResultado(nomeRes).cor }}/>{nomeRes}: <b>{inteiro(qtd)}</b>
-                    </span>)}
-                  </div>
-                </> : <small className="sem-registro">Sem contatos registrados em {rotuloSemana}.</small>}
-              </div>
-
-              {(verCarteira || gerenciar) && <div className="colab-acoes">
-                {verCarteira && <button type="button" onClick={() => verCarteira(p.id)}>Ver carteira</button>}
-                {gerenciar && <button type="button" onClick={() => gerenciar(p.id)}>Gerenciar lotes</button>}
-              </div>}
-            </article>
+      {/* 3) Motivos relatados (barras horizontais limpas, clicáveis) */}
+      <section className="panel exec-bloco">
+        <div className="exec-topo-bloco">
+          <h3>Motivos relatados ({inteiro(totalMotivos)} entregadores)</h3>
+          {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}>✕ Limpar filtro: {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
+        </div>
+        {topicos.length ? <div className="exec-barras exec-barras-motivos">
+          {topicos.map(t => {
+            const isVermelho = t.topico === 'Sem retorno / não atendeu'
+            const largura = Math.max(3, Math.round((Number(t.total) / maxMotivo) * 100))
+            const ativo = topicoFiltro === t.topico
+            return <div key={t.topico} className={'exec-barra-linha clicavel' + (ativo ? ' ativa' : '')}
+              onClick={() => { setTopicoFiltro(ativo ? '' : t.topico); if (!ativo) setAbrirChamados(true) }}
+              role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTopicoFiltro(ativo ? '' : t.topico); if (!ativo) setAbrirChamados(true) } }}>
+              <span className="exec-barra-rotulo" title={t.topico}>{nomeCurtoTopico[t.topico] || t.topico}</span>
+              <div className="exec-barra-trilha"><div className={'exec-barra-fill ' + (isVermelho ? 'vermelho' : 'azul')} style={{ width: largura + '%' }}/></div>
+              <span className="exec-barra-valor exec-barra-valor-curto">{inteiro(t.total)}</span>
+            </div>
           })}
+        </div> : <p className="sem-registro">Nenhum motivo classificado em {rotuloSemana}.</p>}
+      </section>
+
+      {/* 4) Por colaborador (faixa enxuta de cards com destaque na melhor taxa e opção de ocultar) */}
+      <section className="panel exec-bloco">
+        <div className="exec-topo-bloco">
+          <h3>Por colaborador</h3>
+          {ocultos.length > 0 && <button type="button" onClick={mostrarTodos}><Eye size={13} aria-hidden="true"/> Mostrar {ocultos.length} oculto(s)</button>}
+        </div>
+        {!colaboradoresVisiveis.length ? <p className="sem-registro">Nenhum colaborador visível neste recorte.</p> :
+          <div className="exec-colab-grid">
+            {colaboradoresVisiveis.map(p => {
+              const ehMelhor = comp?.disponivel && p.id === melhorTaxaId
+              const selecionado = autor === p.id
+              return <div key={p.id} className={'exec-colab-card' + (ehMelhor ? ' destaque-taxa' : '') + (selecionado ? ' selecionado' : '')}
+                onClick={() => setAutor(selecionado ? '' : p.id)} title={p.nome + ' — clique para filtrar'}>
+                <button type="button" className="exec-colab-hide" aria-label={'Ocultar ' + p.nome} title={'Ocultar ' + p.nome}
+                  onClick={e => { e.stopPropagation(); alternarOculto(p.id) }}>
+                  <EyeOff size={13}/>
+                </button>
+                <b>{primeiroNome(p.nome)}</b>
+                <small>chamou {inteiro(p.atendidos)}</small>
+                <strong>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</strong>
+                <span className="exec-colab-sub">{ehMelhor ? 'voltaram · melhor taxa' : 'voltaram'}</span>
+              </div>
+            })}
+          </div>}
+        {autor && (verCarteira || gerenciar) && <div className="toolbar" style={{ marginTop: 12 }}>
+          {verCarteira && <button type="button" onClick={() => verCarteira(autor)}>Ver carteira de {primeiroNome(equipe.find(e => e.id === autor)?.nome)}</button>}
+          {gerenciar && <button type="button" onClick={() => gerenciar(autor)}>Gerenciar lotes</button>}
         </div>}
       </section>
 
-      {/* Painel Duplo: Resultados dos Atendimentos vs Evolução Real na Base */}
-      <div className="grid-analise">
-        <section className="panel">
-          <h2>Resultados dos atendimentos</h2>
-          <p className="admin-sub">O que a equipe registrou nos contatos de {rotuloSemana} (declarado no atendimento).</p>
-          {resultadosOrdenados.length ? <div className="lista-barras">
-            {resultadosOrdenados.map(([nomeRes, qtd]) => {
-              const percentual = pct(qtd, resumo.tentativas)
-              const info = infoResultado(nomeRes)
-              return <div key={nomeRes} className="item-barra">
-                <div className="item-barra-topo">
-                  <span><i className="ponto-cor" style={{ background: info.cor }}/>{nomeRes}</span>
-                  <b>{inteiro(qtd)} <small>({percentual}%)</small></b>
-                </div>
-                <div className="trilha-barra"><div style={{ width: percentual + '%', background: info.cor }}/></div>
-              </div>
-            })}
-          </div> : <p className="sem-registro">Nenhum contato registrado na semana selecionada.</p>}
-        </section>
+      {/* 5) Detalhamentos recolhíveis (mantém o dashboard limpo sem perder profundidade) */}
+      <details className="panel detalhes-admin" open={abrirChamados} onToggle={e => setAbrirChamados(e.currentTarget.open)}>
+        <summary>Ver entregadores chamados em {rotuloSemana} ({listaChamados ? inteiro(listaChamados.total) : '…'})</summary>
+        <div className="detalhes-admin-corpo">
+          <div className="toolbar filtros-central">
+            <div className="toolbar visualizacao" aria-label="Origem dos chamados">
+              {[['todos', 'Todos'], ['retencao', 'Retenção'], ['novos', 'Novos cadastros']].map(([id, rotulo]) =>
+                <button key={id} type="button" aria-pressed={origemLista === id} onClick={() => setOrigemLista(id)}>{rotulo}</button>
+              )}
+            </div>
+            <label>Buscar<input value={buscaLista} placeholder="Nome, UUID ou texto…" onChange={e => setBuscaLista(e.target.value)}/></label>
+            {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}>✕ {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
+          </div>
+          {!listaChamados ? <p role="status">Carregando chamados…</p> :
+            !listaChamados.itens.length ? <p className="sem-registro">Nenhum registro neste recorte.</p> : <>
+              <div className="table"><table className="carteira-lista">
+                <thead><tr><th>Entregador</th><th>Origem</th><th>Resultado / Motivo</th><th>Observação</th><th>Colaborador</th><th>Quando</th></tr></thead>
+                <tbody>{listaChamados.itens.map(item => <tr key={item.evento_id} className="caso-linha" onClick={() => {
+                  if (item.origem === 'retencao' && abrir) {
+                    abrir({
+                      id: item.registro_id, entregador_id: item.entregador_id, nome_entregador: item.nome,
+                      praca: item.praca, etapa: item.etapa, aberto: item.aberto, responsavel_id: item.responsavel_id,
+                      semana_entrada: item.semana_entrada, motivo: item.motivo, prioridade: item.prioridade, proximo_contato: item.proximo_contato,
+                    })
+                  } else if (item.origem === 'novos' && irParaNovos) irParaNovos()
+                }}>
+                  <th scope="row"><b>{item.nome}</b><small className="block">{item.registro_id.slice(0, 12)}{item.praca ? ' · ' + item.praca : ''}</small></th>
+                  <td><span className={'badge ' + (item.origem === 'novos' ? 'badge-ja-rodou' : 'badge-em-contato')}>{item.origem === 'novos' ? 'Novos' : 'Retenção'}</span></td>
+                  <td><b>{item.resultado}</b>{item.topico && <small className="block">{nomeCurtoTopico[item.topico] || item.topico}</small>}</td>
+                  <td>{item.observacao || <small className="texto-suave">—</small>}</td>
+                  <td>{item.autor_nome}</td>
+                  <td>{dataHoraBR(item.criado_em)}</td>
+                </tr>)}</tbody>
+              </table></div>
+              {listaChamados.total > listaChamados.limite && <div className="toolbar paginacao-central">
+                <small>{inteiro(listaChamados.total)} registros · página {paginaLista + 1} de {Math.max(1, Math.ceil(listaChamados.total / listaChamados.limite))}</small>
+                <button disabled={paginaLista === 0} onClick={() => setPaginaLista(paginaLista - 1)}>Anterior</button>
+                <button disabled={(paginaLista + 1) * listaChamados.limite >= listaChamados.total} onClick={() => setPaginaLista(paginaLista + 1)}>Próxima</button>
+              </div>}
+            </>}
+        </div>
+      </details>
 
-        <section className="panel">
-          <h2>Evolução real na base (Power BI)</h2>
-          <p className="admin-sub">
-            {comp?.disponivel
-              ? <>Comparação de <b>{comp.semana_anterior}</b> para <b>{comp.semana_atual}</b> ({inteiro(comp.comparados)} entregadores com histórico nas duas semanas).</>
-              : 'Comparação automática entre as duas últimas semanas importadas.'}
-          </p>
-          {comp?.disponivel ? <div className="lista-barras">
-            {[
-              ['Voltaram a rodar (0h → produziu)', comp.voltaram_a_rodar, '#10b981', inteiro(comp.voltaram_atendidos) + ' com contato registrado'],
-              ['Saíram do risco (→ Monitoramento)', comp.foram_monitoramento, '#06b6d4', 'passaram para operação saudável'],
-              ['Melhoraram prioridade ou horas', comp.melhoraram, '#3b82f6', 'evolução positiva na semana'],
-              ['Pioraram na semana', comp.pioraram, '#ef4444', 'queda de prioridade ou produção'],
-            ].map(([rotulo, valor, cor, nota]) => {
-              const percentual = pct(valor, Math.max(1, comp.comparados))
-              return <div key={rotulo} className="item-barra">
-                <div className="item-barra-topo">
-                  <span><i className="ponto-cor" style={{ background: cor }}/>{rotulo}</span>
-                  <b>{inteiro(valor)} <small>({percentual}%)</small></b>
-                </div>
-                <div className="trilha-barra"><div style={{ width: Math.max(valor > 0 ? 3 : 0, percentual) + '%', background: cor }}/></div>
-                <small className="item-barra-nota">{nota}</small>
-              </div>
-            })}
-          </div> : <p className="sem-registro">{temComparativo ? 'Importe ao menos 2 semanas fechadas para visualizar o comparativo.' : 'Execute o SQL Ativar-Resumo-Administrativo.sql no Supabase para liberar este bloco.'}</p>}
-        </section>
-      </div>
-
-      {/* Insights por Tópicos + Novos cadastros + Lista paginada da semana */}
-      <BlocoInsightsTopicos db={db} semana={semana} rotuloSemana={rotuloSemana} autor={autor} versao={versao} abrirCaso={abrir} irParaNovos={irParaNovos}/>
-
-      {/* Fila imediata */}
-      <section className="panel">
-        <h2>Casos que precisam de ação agora</h2>
-        <p className="admin-sub">Até 20 casos pendentes, começando pelos retornos mais antigos. Clique para abrir o atendimento.</p>
-        {dados.fila.length ? <Fila casos={dados.fila} abrir={abrir} equipe/> : <p>Nenhum caso pendente no recorte.</p>}
-      </section>
+      <details className="panel detalhes-admin">
+        <summary>Ver casos que precisam de ação agora ({inteiro(dados.fila?.length || 0)})</summary>
+        <div className="detalhes-admin-corpo">
+          {dados.fila?.length ? <Fila casos={dados.fila} abrir={abrir} equipe/> : <p>Nenhum caso pendente no recorte.</p>}
+        </div>
+      </details>
     </>}
   </section>
 }
