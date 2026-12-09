@@ -10,6 +10,7 @@ import { MeuDia, PainelAtendimentos, PainelColaborador } from './atendimentos'
 import { indicador, tendenciaSemanal } from './indicadores.mjs'
 import { useCentral, MenuLateral, CentralPendente, Distribuicao, Novidades, HistoricoLotes, PainelEquipe, UsuariosAprovados } from './central'
 import { NovosEntregadores } from './novos-entregadores'
+import { EspacoAdmin } from './gestao-admin'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
@@ -156,7 +157,7 @@ function CRM({usuario,conta}) {
   const [soNovos,setSoNovos]=useState(false)
   const [soDestaque,setSoDestaque]=useState(false)
   const campos=selecaoCampos+(central.pronto?',ultima_semana,prioridade_atual,atribuido_em,visto_em':'')
-  const centralAberta=['Distribuição','Novidades','Lotes','Perfil','Meu dia','Novos entregadores'].includes(aba)
+  const centralAberta=['Distribuição','Organização','Novidades','Lotes','Perfil','Meu dia','Novos entregadores'].includes(aba)
   useEffect(()=>{
     if (!aviso) return
     const timer=setTimeout(()=>setAviso(''),4000)
@@ -185,7 +186,7 @@ function CRM({usuario,conta}) {
   },[perfil,supervisor,versao])
   useEffect(()=>{
     if (!perfil) return
-    if(['Distribuição','Novidades','Lotes','Perfil','Meu dia','Novos entregadores'].includes(aba) || (aba==='Dashboard' && !supervisor)){setCarregando(false);return}
+    if(['Distribuição','Organização','Novidades','Lotes','Perfil','Meu dia','Novos entregadores'].includes(aba) || (aba==='Dashboard' && !supervisor)){setCarregando(false);return}
     let ativo=true
     setCarregando(true)
     if (aba==='Acessos') {
@@ -409,7 +410,7 @@ function CRM({usuario,conta}) {
   return <div className={perfil?'crm-shell':'crm-inicial'}>
     {perfil&&<MenuLateral perfil={perfil} aba={aba} navegar={navegar} resumo={central.resumo} foto={conta?.user_metadata?.foto_perfil}/>}
     <main className="crm-conteudo">
-    <header><div><span className="brand">Retenção de Frota</span><h1>{aba==='Distribuição'?'Distribuir casos':aba==='Lotes'?'Histórico de lotes':aba==='Novidades'?'Notificações':aba==='Dashboard'&&!supervisor?'Meu resumo':aba}</h1></div><div className="toolbar">{central.resumo?.semana&&<span className="pill">Base · {central.resumo.semana}</span>}<button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil"><Avatar foto={conta?.user_metadata?.foto_perfil} nome={perfil?.nome||conta?.user_metadata?.nome}/><span>Meu perfil</span></button></div></header>
+    <header><div><span className="brand">Retenção de Frota</span><h1>{aba==='Distribuição'?'Distribuir casos':aba==='Organização'?'Demandas e movimentação':aba==='Lotes'?'Histórico de lotes':aba==='Novidades'?'Notificações':aba==='Dashboard'&&!supervisor?'Meu resumo':aba}</h1></div><div className="toolbar">{central.resumo?.semana&&<span className="pill">Base · {central.resumo.semana}</span>}<button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil"><Avatar foto={conta?.user_metadata?.foto_perfil} nome={perfil?.nome||conta?.user_metadata?.nome}/><span>Meu perfil</span></button></div></header>
     {erro && <p className="erro" role="alert">{erro}</p>}{aviso && <p className="aviso" role="status">{aviso}</p>}
     {pendente && <section className="panel"><h2>Conta aguardando aprovação</h2>
       <p>Peça ao supervisor para aprovar seu cadastro em Acessos.</p>
@@ -448,7 +449,7 @@ function CRM({usuario,conta}) {
         {['lista','kanban'].map(v=><button key={v} aria-pressed={visao===v} onClick={()=>{setVisao(v);recorte()}}>{v==='lista'?'Lista':'Kanban'}</button>)}
       </div>}
       {!centralAberta && carregando && exibidas.length>0 && <span className="atualizacao-discreta" role="status">Atualizando dados…</span>}
-      {aba==='Perfil'?null:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Dashboard'&&!supervisor?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>:<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>) :
+      {aba==='Perfil'?null:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Organização'&&supervisor?<EspacoAdmin db={db} equipe={equipe} versao={versao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Dashboard'&&!supervisor?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>:<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>) :
       carregando && exibidas.length===0 ? <p role="status">Carregando carteira…</p> :
         aba==='Acessos' ? <><section className="panel"><h2>Cadastros aguardando aprovação</h2>
           {pedidos.length===0 && <p>Nenhum cadastro com e-mail confirmado aguardando aprovação.</p>}

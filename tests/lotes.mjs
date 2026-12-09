@@ -280,4 +280,26 @@ assert.ok(insightsSup.por_colaborador.length>=2)
 const chamadosNovos=(await query("select chamados_da_semana((now() at time zone 'America/Sao_Paulo')::date, null, 'novos', null, null, 0) d"))[0].d
 assert.ok(chamadosNovos.total>=2)
 console.log('PASS: resumo semanal por tópicos (detecção automática + explícito), visão individual isolada do colaborador e listagem paginada (Retenção + Novos cadastros).')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261209002200_demandas_admin.sql',repo),'utf8'))
+await as(samuel)
+await assert.rejects(query("select criar_demanda_admin('Teste bloqueado')"),/supervisores/)
+await as(supervisor)
+const idDemanda=(await query("select criar_demanda_admin('Rebalancear carteira SP','Mover 25 casos do Samuel','alta','2026-12-12',$1,'São Paulo') id",[samuel]))[0].id
+assert.ok(idDemanda)
+await query("select atualizar_demanda_admin($1,'em_andamento')",[idDemanda])
+let dRow=(await query("select status,concluido_em from demandas_admin where id=$1",[idDemanda]))[0]
+assert.equal(dRow.status,'em_andamento')
+assert.equal(dRow.concluido_em,null)
+await query("select atualizar_demanda_admin($1,'concluido')",[idDemanda])
+dRow=(await query("select status,concluido_em from demandas_admin where id=$1",[idDemanda]))[0]
+assert.equal(dRow.status,'concluido')
+assert.ok(dRow.concluido_em)
+await as(samuel)
+assert.equal((await query('select count(*)::int n from demandas_admin'))[0].n,0)
+await as(supervisor)
+await query("select excluir_demanda_admin($1)",[idDemanda])
+assert.equal((await query('select count(*)::int n from demandas_admin'))[0].n,0)
+console.log('PASS: quadro de demandas do supervisor (criação, movimentação, conclusão, exclusão e isolamento RLS).')
 await db.close()
