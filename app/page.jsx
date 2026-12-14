@@ -506,7 +506,7 @@ function CRM({usuario,conta}) {
             const tendencia=tendenciaSemanal(item.evolucao_semanal)
             const destacado=emDestaque(item)
             const nome=equipe.find(p=>p.id===item.responsavel_id)?.nome || (item.responsavel_id===usuario?perfil.nome:item.responsavel_id?'Atribuído':'Sem responsável')
-            return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}{central.pronto&&item.atribuido_em&&!item.visto_em&&<span className="badge badge-recuperados">Novo</span>}</th>
+            return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}{central.pronto&&item.atribuido_em&&!item.visto_em&&<span className="badge badge-novo">Novo</span>}</th>
               <td>{item.semana_entrada}</td><td>{item.praca}{item.subpraca && <small className="block">{item.subpraca}</small>}</td><td>{item.motivo}</td>
               <td><Badge valor={item.prioridade}/></td><td><Badge valor={etapas[item.etapa]}/></td><td>{nome}</td><td>{dataBR(item.proximo_contato)}</td>
               <td>{item.ultima_semana||atual?.semana || '—'}</td><td><Badge valor={item.prioridade_atual||atual?.prioridade}/></td><td>{item.atribuido_em?new Date(item.atribuido_em).toLocaleDateString('pt-BR'):'—'}</td>
@@ -589,7 +589,7 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
               <div className="kanban-card-flags">
                 {destacado&&<span className="badge badge-destaque">Destaque</span>}
                 {tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}
-                {item.atribuido_em&&!item.visto_em&&<span className="badge badge-recuperados">Novo</span>}
+                {item.atribuido_em&&!item.visto_em&&<span className="badge badge-novo">Novo</span>}
               </div>
             </div>
             <h3 className="kanban-card-titulo" title={item.nome_entregador || item.motivo}>{item.nome_entregador || item.motivo || 'Sem sinalização'}</h3>

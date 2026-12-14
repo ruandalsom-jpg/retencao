@@ -29,6 +29,8 @@
   --alerta-fundo: rgba(180, 83, 9, 0.09);
   --info: #1d4ed8;
   --info-fundo: rgba(29, 78, 216, 0.08);
+  --roxo: #6d28d9;
+  --roxo-fundo: rgba(109, 40, 217, 0.09);
 
   --hover: rgba(23, 23, 23, 0.04);
   --ativo: rgba(23, 23, 23, 0.06);
@@ -71,6 +73,8 @@
   --alerta-fundo: rgba(245, 158, 11, 0.12);
   --info: #60a5fa;
   --info-fundo: rgba(96, 165, 250, 0.12);
+  --roxo: #a78bfa;
+  --roxo-fundo: rgba(167, 139, 250, 0.14);
 
   --hover: rgba(237, 237, 237, 0.05);
   --ativo: rgba(237, 237, 237, 0.08);
@@ -244,9 +248,9 @@ main > .aviso { position: fixed; right: 24px; bottom: 24px; z-index: 40; max-wid
 }
 .badge-alta, .badge-vencido, .badge-tendencia-piora { background: var(--negativo-fundo); color: var(--negativo); border-color: transparent; }
 .badge-media, .badge-hoje, .badge-aguardando-retorno { background: var(--alerta-fundo); color: var(--alerta); border-color: transparent; }
-.badge-reativacao, .badge-hist-etapa { background: var(--elevado); color: var(--texto); border-color: var(--borda-controle); }
+.badge-reativacao, .badge-hist-etapa { background: var(--roxo-fundo); color: var(--roxo); border-color: transparent; }
 .badge-monitoramento, .badge-recuperados, .badge-ativados, .badge-ja-rodou, .badge-tendencia-melhora, .badge-hist-verificacao { background: var(--positivo-fundo); color: var(--positivo); border-color: transparent; }
-.badge-em-contato, .badge-agendado, .badge-hist-contato { background: var(--info-fundo); color: var(--info); border-color: transparent; }
+.badge-novo, .badge-em-contato, .badge-agendado, .badge-hist-contato { background: var(--info-fundo); color: var(--info); border-color: transparent; }
 .badge-destaque { background: var(--destaque-fundo); color: var(--destaque-texto); border-color: transparent; }
 
 /* Tables */
