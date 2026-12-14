@@ -517,7 +517,7 @@ function QuadroDemandas({ db, equipe }) {
         <h3>Nova demanda</h3>
         <form onSubmit={criar} className="demanda-form">
           <div className="toolbar">
-            <label style={{ flex: '2 1 240px' }}>Título<input name="titulo" required maxLength={180} placeholder="Ex.: Revisar carteira de São Paulo, cobrar retorno W49…" /></label>
+            <label style={{ flex: '2 1 240px' }}>Título<input name="titulo" required maxLength={180} placeholder="Título da demanda" /></label>
             <label>Prioridade<select name="prioridade" defaultValue="media">
               <option value="alta">Alta</option>
               <option value="media">Média</option>
@@ -594,9 +594,9 @@ function QuadroDemandas({ db, equipe }) {
                           {colab && <span className="kanban-tag"><User size={12} aria-hidden="true" /> {colab}</span>}
                         </div>
                         <div className="demanda-mover-acoes">
-                          {chave !== 'a_fazer' && <button type="button" disabled={salvando} onClick={() => mover(item.id, 'a_fazer')}>← A fazer</button>}
+                          {chave !== 'a_fazer' && <button type="button" disabled={salvando} onClick={() => mover(item.id, 'a_fazer')}>A fazer</button>}
                           {chave !== 'em_andamento' && <button type="button" disabled={salvando} onClick={() => mover(item.id, 'em_andamento')}>Em andamento</button>}
-                          {chave !== 'concluido' && <button type="button" disabled={salvando} onClick={() => mover(item.id, 'concluido')}>Concluir ✓</button>}
+                          {chave !== 'concluido' && <button type="button" disabled={salvando} onClick={() => mover(item.id, 'concluido')}>Concluir</button>}
                         </div>
                       </article>
                     )

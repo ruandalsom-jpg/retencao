@@ -62,7 +62,7 @@ function ResumoProducao({ prod }) {
   if (prod.ja_rodou) {
     return (
       <span className="badge badge-ja-rodou" title={'Última semana na base: ' + prod.ultima_semana}>
-        ✓ Já rodou · {indicador(prod.pedidos, 'pedidos')} ped · {indicador(prod.horas_online, 'horas_online')} ({prod.ultima_semana})
+        Já rodou · {indicador(prod.pedidos, 'pedidos')} ped · {indicador(prod.horas_online, 'horas_online')} ({prod.ultima_semana})
       </span>
     )
   }
@@ -379,7 +379,7 @@ export function NovosEntregadores({ db, versaoExterna }) {
               recorte()
             }}
           />{' '}
-          ★ Apenas em destaque
+          Apenas em destaque
         </label>
       </div>
 
@@ -452,7 +452,7 @@ export function NovosEntregadores({ db, versaoExterna }) {
                             {item.nome || item.id.slice(0, 12)}
                           </button>
                           <small className="block">{item.entregador_id.slice(0, 18)}</small>
-                          {destacado && <span className="badge badge-destaque">★ Destaque</span>}
+                          {destacado && <span className="badge badge-destaque">Destaque</span>}
                         </th>
                         <td>{dataBR(item.data_cadastro)}</td>
                         <td>
@@ -494,7 +494,7 @@ export function NovosEntregadores({ db, versaoExterna }) {
                               )
                             }}
                           >
-                            <CheckCircle2 size={14} aria-hidden="true" /> Verificar
+                            <CheckCircle2 size={14} strokeWidth={1.5} aria-hidden="true" /> Verificar
                           </button>
                         </td>
                       </tr>
@@ -645,8 +645,8 @@ function KanbanCadastro({ colunas, producao, ocupado, abrir, mover, mudarPagina 
                         {item.id.slice(0, 12)}
                       </button>
                       <div className="kanban-card-flags">
-                        {destacado && <span className="badge badge-destaque">★ Destaque</span>}
-                        {prod?.ja_rodou && <span className="badge badge-ja-rodou">✓ Já rodou</span>}
+                        {destacado && <span className="badge badge-destaque">Destaque</span>}
+                        {prod?.ja_rodou && <span className="badge badge-ja-rodou">Já rodou</span>}
                       </div>
                     </div>
                     <h3 className="kanban-card-titulo" title={item.nome || item.entregador_id}>
@@ -802,9 +802,9 @@ function DetalheNovoEntregador({ item, historico, evolucao, ocupado, alternarDes
         <h2>{item.nome || item.entregador_id}</h2>
         <div className="toolbar">
           <Badge valor={etapasCadastro[item.etapa]} />
-          {destacado && <span className="badge badge-destaque">★ Em destaque</span>}
+          {destacado && <span className="badge badge-destaque">Em destaque</span>}
           {jaRodou ? (
-            <span className="badge badge-ja-rodou">✓ Já começou a rodar (Power BI)</span>
+            <span className="badge badge-ja-rodou">Já começou a rodar (Power BI)</span>
           ) : (
             <span className="badge">Aguardando primeira produção</span>
           )}
@@ -845,7 +845,7 @@ function DetalheNovoEntregador({ item, historico, evolucao, ocupado, alternarDes
               setNotaVerificacao('')
             }}
           >
-            ✓ Marcar como verificado
+            Marcar como verificado
           </button>
         </div>
       </article>

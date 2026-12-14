@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { PhoneCall, MessageCircle, TrendingUp, ShieldCheck, Sparkles, Clock, AlertTriangle, Users, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter, EyeOff, Eye } from 'lucide-react'
+import { PhoneCall, MessageCircle, TrendingUp, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter, EyeOff, Eye, X } from 'lucide-react'
 import { hoje } from './operacao.mjs'
 
 function segundaFeira(data) {
@@ -93,7 +93,6 @@ function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoCol
   return <>
     {modoColaborador && r && <>
       <div className="resumo-banner">
-        <Sparkles size={18} className="resumo-banner-icone" aria-hidden="true"/>
         <p>
           Na semana <b>{rotuloSemana}</b>, {nomeUsuario ? <><b>{nomeUsuario}</b> atendeu</> : 'você atendeu'} <b>{inteiro(r.total_chamados)} {Number(r.total_chamados) === 1 ? 'entregador' : 'entregadores'}</b> ({inteiro(r.retencao_entregadores)} na Retenção e {inteiro(r.novos_entregadores)} em Novos cadastros){r.total_contatos > 0 ? <> com <b>{taxaResp}% de resposta</b></> : null}.
           {topicos[0] && <> Principal tópico relatado: <b>{topicos[0].topico}</b> ({inteiro(topicos[0].total)} {Number(topicos[0].total) === 1 ? 'entregador' : 'entregadores'}).</>}
@@ -212,7 +211,7 @@ function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoCol
           )}
         </div>
         <label>Buscar entregador ou observação<input value={busca} placeholder="Nome, UUID ou texto…" onChange={e => setBusca(e.target.value)}/></label>
-        {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}>✕ Tópico: {topicoFiltro}</button>}
+        {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> Tópico: {topicoFiltro}</button>}
       </div>
 
       {chamadosRes?.erro ? <p className="erro" role="alert">{chamadosRes.erro}</p> :
@@ -484,7 +483,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
         <div className="toolbar">
           <span className="exec-semana-tag">{rotuloSemana}</span>
           <button type="button" className="btn-ocultar-colab" aria-expanded={editandoOcultos} onClick={() => setEditandoOcultos(v => !v)}>
-            <EyeOff size={14} aria-hidden="true"/> Ocultar colaboradores{ocultos.length > 0 ? ' (' + ocultos.length + ')' : ''}
+            <EyeOff size={14} strokeWidth={1.5} aria-hidden="true"/> Ocultar colaboradores{ocultos.length > 0 ? ' (' + ocultos.length + ')' : ''}
           </button>
         </div>
       </div>
@@ -589,7 +588,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
       <section className="panel exec-bloco">
         <div className="exec-topo-bloco">
           <h3>Motivos relatados ({inteiro(totalMotivos)} entregadores)</h3>
-          {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}>✕ Limpar filtro: {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
+          {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> Limpar: {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
         </div>
         {topicos.length ? <div className="exec-barras exec-barras-motivos">
           {topicos.map(t => {
@@ -647,8 +646,8 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
                 <button key={id} type="button" aria-pressed={origemLista === id} onClick={() => setOrigemLista(id)}>{rotulo}</button>
               )}
             </div>
-            <label>Buscar<input value={buscaLista} placeholder="Nome, UUID ou texto…" onChange={e => setBuscaLista(e.target.value)}/></label>
-            {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}>✕ {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
+            <label>Buscar<input value={buscaLista} placeholder="Buscar" onChange={e => setBuscaLista(e.target.value)}/></label>
+            {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
           </div>
           {!listaChamados ? <p role="status">Carregando chamados…</p> :
             !listaChamados.itens.length ? <p className="sem-registro">Nenhum registro neste recorte.</p> : <>

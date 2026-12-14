@@ -42,15 +42,15 @@ export function MenuLateral({perfil,aba,navegar,resumo,foto}) {
   const [recolhido,setRecolhido]=useState(false)
   return <aside className={'menu-lateral'+(recolhido?' recolhido':'')}>
     <div className="menu-marca"><span className="logo-sistema"><img src="/logo.png" alt="Logo CR"/></span><div className="menu-texto"><b>Retenção de Frota</b><small>Operação e relacionamento</small></div></div>
-    <button className="recolher-menu" onClick={()=>setRecolhido(!recolhido)} aria-label={recolhido?'Expandir menu':'Recolher menu'} aria-expanded={!recolhido}>{recolhido?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button>
+    <button className="recolher-menu" onClick={()=>setRecolhido(!recolhido)} aria-label={recolhido?'Expandir menu':'Recolher menu'} aria-expanded={!recolhido}>{recolhido?<PanelLeftOpen size={16} strokeWidth={1.5}/>:<PanelLeftClose size={16} strokeWidth={1.5}/>}</button>
     <nav aria-label="Navegação principal">
-      <small className="menu-grupo menu-texto">ACOMPANHAMENTO</small>
+      <small className="menu-grupo menu-texto">Acompanhamento</small>
       {[['Meu dia',ListTodo,'Meu dia'],['Carteira',Columns3,'Carteira',resumo?.novos],['Novos entregadores',UserPlus,'Novos entregadores'],['Retornos',CalendarClock,'Retornos',resumo?.retornos],['Novidades',Bell,'Notificações',resumo?.novidades],
         ...(perfil.papel==='supervisor'
           ? [['Distribuição',UsersRound,'Distribuir casos'],['Organização',ClipboardList,'Demandas e Mover'],['Lotes',Archive,'Histórico de lotes'],['Dashboard',LayoutDashboard,'Dashboard'],['Acessos',ShieldCheck,'Acessos']]
           : [['Dashboard',LayoutDashboard,'Meu resumo']])].map(([id,Icone,nome,numero])=><div key={id}>
-          {id==='Distribuição' && <small className="menu-grupo menu-texto">GESTÃO</small>}
-          <button aria-label={nome+(numero?' · '+numero:'')} title={recolhido?nome:undefined} aria-current={aba===id?'page':undefined} onClick={()=>navegar(id)}><Icone size={18} aria-hidden="true"/><span className="menu-texto">{nome}</span>{numero>0 && <span className="menu-contador">{n(numero)}</span>}</button>
+          {id==='Distribuição' && <small className="menu-grupo menu-texto">Gestão</small>}
+          <button aria-label={nome+(numero?' · '+numero:'')} title={recolhido?nome:undefined} aria-current={aba===id?'page':undefined} onClick={()=>navegar(id)}><Icone size={16} strokeWidth={1.5} aria-hidden="true"/><span className="menu-texto">{nome}</span>{numero>0 && <span className="menu-contador">{n(numero)}</span>}</button>
         </div>)}
     </nav>
     <div className="menu-rodape"><button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil" aria-current={aba==='Perfil'?'page':undefined}><Avatar foto={foto} nome={perfil.nome}/><span className="menu-texto"><b>{perfil.nome}</b><small>Meu perfil</small></span></button></div>

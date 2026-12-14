@@ -84,7 +84,7 @@ export default function Home() {
   if (sessao) return <CRM key={sessao.user.id} usuario={sessao.user.id} conta={sessao.user}/>
   return <main className="login-shell"><section className="panel login">
     <header><span className="logo-sistema"><img src="/logo.png" alt="Logo CR"/></span><span className="brand">Operações</span></header>
-    <h1>Retenção de Frota</h1><p className="login-descricao">Sua carteira, seus contatos e a evolução de cada entregador em um só lugar.</p>
+    <h1>Retenção de Frota</h1><p className="login-descricao">Carteira, atendimentos e evolução semanal de entregadores</p>
     <h2>{cadastro?'Crie sua conta':'Acesse sua carteira'}</h2>
     {!db ? <p className="aviso">Conexão com o Supabase pendente neste ambiente.</p> :
       sessao===undefined ? <p role="status">Verificando sessão…</p> :
@@ -443,7 +443,7 @@ function CRM({usuario,conta}) {
       {aba==='Carteira'&&recorteLote&&<div className="panel toolbar"><span>Recorte: <b>{recorteLote.titulo}</b></span><button onClick={()=>{setRecorteLote(null);recorte()}}>Ver toda a carteira</button><small>Exibe os casos que você ainda pode acessar.</small></div>}
       {aba==='Carteira'&&<div className="toolbar filtros-rapidos">
         {central.pronto&&<label className="filtro-novos"><input type="checkbox" checked={soNovos} onChange={e=>{setSoNovos(e.target.checked);recorte()}}/> Novos para mim · ainda não abertos ({central.resumo?.novos||0})</label>}
-        <label className="filtro-novos filtro-destaque"><input type="checkbox" checked={soDestaque} onChange={e=>{setSoDestaque(e.target.checked);recorte()}}/> ★ Apenas em destaque</label>
+        <label className="filtro-novos filtro-destaque"><input type="checkbox" checked={soDestaque} onChange={e=>{setSoDestaque(e.target.checked);recorte()}}/> Apenas em destaque</label>
       </div>}
       {aba==='Carteira' && <div className="toolbar visualizacao" aria-label="Visualização da carteira">
         {['lista','kanban'].map(v=><button key={v} aria-pressed={visao===v} onClick={()=>{setVisao(v);recorte()}}>{v==='lista'?'Lista':'Kanban'}</button>)}
@@ -506,7 +506,7 @@ function CRM({usuario,conta}) {
             const tendencia=tendenciaSemanal(item.evolucao_semanal)
             const destacado=emDestaque(item)
             const nome=equipe.find(p=>p.id===item.responsavel_id)?.nome || (item.responsavel_id===usuario?perfil.nome:item.responsavel_id?'Atribuído':'Sem responsável')
-            return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">★ Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'▲ Melhora':'▼ Piora'}</span>}{central.pronto&&item.atribuido_em&&!item.visto_em&&<span className="badge badge-recuperados">Novo para o responsável</span>}</th>
+            return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}{central.pronto&&item.atribuido_em&&!item.visto_em&&<span className="badge badge-recuperados">Novo</span>}</th>
               <td>{item.semana_entrada}</td><td>{item.praca}{item.subpraca && <small className="block">{item.subpraca}</small>}</td><td>{item.motivo}</td>
               <td><Badge valor={item.prioridade}/></td><td><Badge valor={etapas[item.etapa]}/></td><td>{nome}</td><td>{dataBR(item.proximo_contato)}</td>
               <td>{item.ultima_semana||atual?.semana || '—'}</td><td><Badge valor={item.prioridade_atual||atual?.prioridade}/></td><td>{item.atribuido_em?new Date(item.atribuido_em).toLocaleDateString('pt-BR'):'—'}</td>
@@ -587,8 +587,8 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
             <div className="kanban-card-topo">
               <button type="button" className="kanban-abrir kanban-caso-id" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}} aria-label={'Abrir caso '+item.id}>{item.id.slice(0,12)}</button>
               <div className="kanban-card-flags">
-                {destacado&&<span className="badge badge-destaque">★ Destaque</span>}
-                {tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'▲ Melhora':'▼ Piora'}</span>}
+                {destacado&&<span className="badge badge-destaque">Destaque</span>}
+                {tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}
                 {item.atribuido_em&&!item.visto_em&&<span className="badge badge-recuperados">Novo</span>}
               </div>
             </div>
@@ -597,10 +597,10 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
             <div className="kanban-tags">
               <span className="kanban-tag" title="Prioridade atual"><span className={'kanban-tag-bar bar-'+prioChave}/>{prio==='Media'?'Média':prio==='Reativacao'?'Reativação':prio}</span>
               <span className="kanban-tag" title="Semana de atualização">{item.ultima_semana||item.semana_entrada}</span>
-              {item.proximo_contato && <span className={'kanban-tag kanban-tag-prazo prazo-'+prazoSituacao} title="Próximo contato"><Calendar size={12} aria-hidden="true"/>{dataBR(item.proximo_contato).slice(0,5)}</span>}
+              {item.proximo_contato && <span className={'kanban-tag kanban-tag-prazo prazo-'+prazoSituacao} title="Próximo contato"><Calendar size={12} strokeWidth={1.5} aria-hidden="true"/>{dataBR(item.proximo_contato).slice(0,5)}</span>}
             </div>
             <footer className="kanban-rodape">
-              <span className={'kanban-dono'+(semDono?' sem-dono':'')} title={responsavel}><User size={12} aria-hidden="true"/><span>{responsavel}</span></span>
+              <span className={'kanban-dono'+(semDono?' sem-dono':'')} title={responsavel}><User size={14} strokeWidth={1.5} aria-hidden="true"/><span>{responsavel}</span></span>
               <small className="kanban-entrada">Ent. {item.semana_entrada.replace(/^\d{4}-/,'')}</small>
             </footer>
           </article>
@@ -648,13 +648,13 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
       <div className="diagnostico-topo">
         <small>{caso.id} · Entrada {caso.semana_entrada}</small>
         <button type="button" className={'btn-destaque'+(destacado?' ativo':'')} disabled={ocupado} onClick={()=>alternarDestaque(caso)}>
-          <Star size={14} fill={destacado?'currentColor':'none'} aria-hidden="true"/>
-          {destacado?'Em destaque · acompanhamento preciso':'Destacar entregador'}
+          <Star size={14} strokeWidth={1.5} fill={destacado?'currentColor':'none'} aria-hidden="true"/>
+          {destacado?'Em destaque':'Destacar entregador'}
         </button>
       </div>
       <h2>{origem.NomeDriver || caso.nome_entregador || ind?.motivo || caso.motivo}</h2>
       {(origem.NomeDriver || caso.nome_entregador) && <p>{ind?.motivo || caso.motivo}</p>}
-      <Badge valor={ultima?.prioridade || caso.prioridade}/> <Badge valor={etapas[caso.etapa]}/>{destacado&&<> <span className="badge badge-destaque">★ Em destaque</span></>}{tendencia&&<> <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'▲ Melhora na última semana':'▼ Piora na última semana'}</span></>}
+      <Badge valor={ultima?.prioridade || caso.prioridade}/> <Badge valor={etapas[caso.etapa]}/>{destacado&&<> <span className="badge badge-destaque">Em destaque</span></>}{tendencia&&<> <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora na última semana':'Piora na última semana'}</span></>}
       {Number(ind?.semanas_inativo)>0 && <p>{indicador(ind.semanas_inativo,'semanas_inativo')} semana(s) sem produção</p>}
     </div>
     {!caso.aberto && casoAtivo && <article className="bloco-verificacao">
