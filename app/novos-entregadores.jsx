@@ -954,6 +954,9 @@ function DetalheNovoEntregador({ item, historico, evolucao, ocupado, alternarDes
               <a className="whatsapp" href={'https://wa.me/' + telefone} target="_blank" rel="noreferrer">
                 Abrir WhatsApp
               </a>
+              <a className="telegram" href={'https://t.me/+' + telefone} target="_blank" rel="noreferrer">
+                Abrir Telegram
+              </a>
               <button type="button" onClick={copiarNumero}>
                 Copiar número
               </button>

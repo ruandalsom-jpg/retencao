@@ -682,6 +682,7 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
       {contatos[0] && <p>Último contato · {contatos[0].resultado}</p>}
       {telefone && <><div className="toolbar">
         <a className="whatsapp" href={'https://wa.me/'+telefone} target="_blank" rel="noreferrer">Abrir WhatsApp</a>
+        <a className="telegram" href={'https://t.me/+'+telefone} target="_blank" rel="noreferrer">Abrir Telegram</a>
         <button type="button" onClick={copiarNumero}>Copiar número</button>
       </div><small className="block" role="status">{copiaNumero}</small></>}
     </article>}
