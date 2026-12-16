@@ -57,19 +57,53 @@ function Badge({ valor }) {
   )
 }
 
-function ResumoProducao({ prod }) {
-  if (!prod) return <small className="texto-suave">Ainda não rodou</small>
-  if (prod.ja_rodou) {
-    return (
-      <span className="badge badge-ja-rodou" title={'Última semana na base: ' + prod.ultima_semana}>
-        Já rodou · {indicador(prod.pedidos, 'pedidos')} ped · {indicador(prod.horas_online, 'horas_online')} ({prod.ultima_semana})
-      </span>
-    )
+function formatarProducaoData(valor) {
+  if (!valor) return ''
+  const texto = String(valor).trim()
+  if (/^\d{4}-\d{2}-\d{2}/.test(texto)) return dataBR(texto)
+  return texto
+}
+
+function dataAtras(dias) {
+  const d = new Date(hoje() + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() - dias)
+  return d.toISOString().slice(0, 10)
+}
+
+function faixaCadastro(item, prod) {
+  if (prod?.ja_rodou) {
+    const ultimo = formatarProducaoData(prod.ultima_producao || prod.ultima_semana)
+    return {
+      codigo: 'rodando',
+      rotulo: ultimo ? 'Rodando · ' + ultimo : 'Rodando',
+      rotuloCurto: ultimo ? 'Rodando · ' + ultimo.slice(0, 10) : 'Rodando',
+      classe: 'badge-ja-rodou',
+    }
   }
+  if (!item?.data_cadastro) {
+    return { codigo: 'sem_data', rotulo: 'Ainda não rodou', rotuloCurto: 'Sem produção', classe: '' }
+  }
+  const dias = Math.max(0, Math.floor((Date.parse(hoje()) - Date.parse(String(item.data_cadastro).slice(0, 10))) / 86400000))
+  if (dias >= 60) return { codigo: '60d', rotulo: '60d+ sem rodar', rotuloCurto: '60d+ sem rodar', classe: 'badge-alta' }
+  if (dias >= 30) return { codigo: '30d', rotulo: '30d sem rodar', rotuloCurto: '30d sem rodar', classe: 'badge-alta' }
+  if (dias >= 15) return { codigo: '15d', rotulo: '15d sem rodar', rotuloCurto: '15d sem rodar', classe: 'badge-media' }
+  if (dias >= 7) return { codigo: '7d', rotulo: '7d sem rodar', rotuloCurto: '7d sem rodar', classe: 'badge-media' }
+  return { codigo: 'recente', rotulo: '< 7d · Recém-chegado', rotuloCurto: '< 7d', classe: 'badge-novo' }
+}
+
+function ResumoProducao({ item, prod }) {
+  const faixa = faixaCadastro(item, prod)
   return (
-    <span className="badge" title={'Última semana na base: ' + prod.ultima_semana}>
-      0h / 0 ped ({prod.ultima_semana})
-    </span>
+    <>
+      <span className={'badge ' + faixa.classe} title={prod?.ultima_semana ? 'Última semana na base: ' + prod.ultima_semana : undefined}>
+        {faixa.rotulo}
+      </span>
+      {prod?.ja_rodou && (
+        <small className="block">
+          {indicador(prod.pedidos, 'pedidos')} ped · {indicador(prod.horas_online, 'horas_online')} ({prod.ultima_semana})
+        </small>
+      )}
+    </>
   )
 }
 
@@ -77,6 +111,7 @@ export function NovosEntregadores({ db, versaoExterna }) {
   const [visao, setVisao] = useState('lista')
   const [busca, setBusca] = useState('')
   const [etapaFiltro, setEtapaFiltro] = useState('')
+  const [faixaFiltro, setFaixaFiltro] = useState('')
   const [praca, setPraca] = useState('')
   const [atendenteFiltro, setAtendenteFiltro] = useState('')
   const [soSemAtendimento, setSoSemAtendimento] = useState(false)
@@ -128,6 +163,11 @@ export function NovosEntregadores({ db, versaoExterna }) {
         if (atendenteFiltro.trim()) consulta = consulta.ilike('ultimo_atendente_nome', '%' + atendenteFiltro.trim() + '%')
         if (soSemAtendimento) consulta = consulta.is('ultimo_atendente_id', null)
         if (soDestaque) consulta = consulta.eq('dados_origem->>Destaque', 'true')
+        if (faixaFiltro === 'recente') consulta = consulta.gt('data_cadastro', dataAtras(7))
+        else if (faixaFiltro === '7d') consulta = consulta.lte('data_cadastro', dataAtras(7)).gt('data_cadastro', dataAtras(15))
+        else if (faixaFiltro === '15d') consulta = consulta.lte('data_cadastro', dataAtras(15)).gt('data_cadastro', dataAtras(30))
+        else if (faixaFiltro === '30d') consulta = consulta.lte('data_cadastro', dataAtras(30)).gt('data_cadastro', dataAtras(60))
+        else if (faixaFiltro === '60d') consulta = consulta.lte('data_cadastro', dataAtras(60))
 
         consulta = consulta
           .order('data_cadastro', { ascending: false, nullsFirst: false })
@@ -176,7 +216,7 @@ export function NovosEntregadores({ db, versaoExterna }) {
     return () => {
       ativo = false
     }
-  }, [db, visao, busca, etapaFiltro, praca, atendenteFiltro, soSemAtendimento, soDestaque, paginas, versao, versaoExterna])
+  }, [db, visao, busca, etapaFiltro, faixaFiltro, praca, atendenteFiltro, soSemAtendimento, soDestaque, paginas, versao, versaoExterna])
 
   async function abrir(item) {
     if (ocupado) return
@@ -278,7 +318,13 @@ export function NovosEntregadores({ db, versaoExterna }) {
     )
   }
 
-  const exibidas = colunas.filter(c => c.visao === visao)
+  const exibidas = colunas
+    .filter(c => c.visao === visao)
+    .map(c => {
+      if (!faixaFiltro) return c
+      const itensFiltrados = c.itens.filter(item => faixaCadastro(item, producao[item.entregador_id]).codigo === faixaFiltro)
+      return { ...c, itens: itensFiltrados, total: faixaFiltro === 'rodando' ? itensFiltrados.length : c.total }
+    })
 
   return (
     <>
@@ -322,6 +368,24 @@ export function NovosEntregadores({ db, versaoExterna }) {
           </select>
         </label>
         <label>
+          Faixa / Status
+          <select
+            value={faixaFiltro}
+            onChange={e => {
+              setFaixaFiltro(e.target.value)
+              recorte()
+            }}
+          >
+            <option value="">Todas as faixas</option>
+            <option value="rodando">Rodando</option>
+            <option value="recente">&lt; 7d · Recém-chegado</option>
+            <option value="7d">7d sem rodar</option>
+            <option value="15d">15d sem rodar</option>
+            <option value="30d">30d sem rodar</option>
+            <option value="60d">60d+ sem rodar</option>
+          </select>
+        </label>
+        <label>
           Praça
           <input
             value={praca}
@@ -347,6 +411,7 @@ export function NovosEntregadores({ db, versaoExterna }) {
           onClick={() => {
             setBusca('')
             setEtapaFiltro('')
+            setFaixaFiltro('')
             setPraca('')
             setAtendenteFiltro('')
             setSoSemAtendimento(false)
@@ -465,7 +530,7 @@ export function NovosEntregadores({ db, versaoExterna }) {
                           <Badge valor={etapasCadastro[item.etapa]} />
                         </td>
                         <td>
-                          <ResumoProducao prod={prod} />
+                          <ResumoProducao item={item} prod={prod} />
                         </td>
                         <td>
                           {item.ultimo_atendente_nome ? (
@@ -646,7 +711,10 @@ function KanbanCadastro({ colunas, producao, ocupado, abrir, mover, mudarPagina 
                       </button>
                       <div className="kanban-card-flags">
                         {destacado && <span className="badge badge-destaque">Destaque</span>}
-                        {prod?.ja_rodou && <span className="badge badge-ja-rodou">Já rodou</span>}
+                        {(() => {
+                          const faixa = faixaCadastro(item, prod)
+                          return <span className={'badge ' + faixa.classe}>{faixa.rotuloCurto}</span>
+                        })()}
                       </div>
                     </div>
                     <h3 className="kanban-card-titulo" title={item.nome || item.entregador_id}>
@@ -803,11 +871,11 @@ function DetalheNovoEntregador({ item, historico, evolucao, ocupado, alternarDes
         <div className="toolbar">
           <Badge valor={etapasCadastro[item.etapa]} />
           {destacado && <span className="badge badge-destaque">Em destaque</span>}
-          {jaRodou ? (
-            <span className="badge badge-ja-rodou">Já começou a rodar (Power BI)</span>
-          ) : (
-            <span className="badge">Aguardando primeira produção</span>
-          )}
+          {(() => {
+            const prodDetalhe = jaRodou ? { ja_rodou: true, ultima_semana: ultima?.semana, ultima_producao: ultima?.semana } : null
+            const faixa = faixaCadastro(item, prodDetalhe)
+            return <span className={'badge ' + faixa.classe}>{faixa.rotulo}</span>
+          })()}
         </div>
         <p className="ultimo-atendente-banner">
           {item.ultimo_atendente_nome ? (
