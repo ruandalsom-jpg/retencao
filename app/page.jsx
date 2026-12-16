@@ -703,7 +703,7 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
       <h3>{caso.aberto?'Registrar atendimento':'Reabrir caso e registrar atendimento'}</h3>
       {!caso.aberto && <p><small>Este caso está em <b>{etapas[caso.etapa]}</b>. Para retirar dessa etapa, selecione uma etapa aberta (ex.: Em contato ou Aguardando retorno) e salve.</small></p>}
       <div className="toolbar">
-        <label>Canal<select name="canal" defaultValue={contatos[0]?.canal || 'WhatsApp'}><option>WhatsApp</option><option>Ligação</option><option>Outro</option></select></label>
+        <label>Canal<select name="canal" defaultValue={contatos[0]?.canal || 'WhatsApp'}><option>WhatsApp</option><option>Telegram</option><option>Ligação</option><option>Outro</option></select></label>
         <label>Resultado<select name="resultado" defaultValue={contatos[0]?.resultado || 'Respondeu'}><option>Respondeu</option><option>Sem resposta</option><option>Número inválido</option><option>Solicitou retorno</option><option>Retornou à operação</option><option>Recusou</option></select></label>
         <label>Tópico relatado<select name="topico" defaultValue=""><option value="">Detectar automaticamente</option>{topicosRelatados.map(t=><option key={t}>{t}</option>)}</select></label>
         <label>Etapa<select name="etapa" defaultValue={!caso.aberto||caso.etapa==='novo'?'em_contato':caso.etapa}>{(caso.aberto?Object.entries(etapas).slice(1):Object.entries(etapas)).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}</select></label>

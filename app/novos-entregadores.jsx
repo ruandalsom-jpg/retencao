@@ -1077,6 +1077,7 @@ function DetalheNovoEntregador({ item, historico, evolucao, ocupado, alternarDes
             Canal
             <select name="canal" defaultValue={historico.find(h => h.canal)?.canal || 'WhatsApp'}>
               <option>WhatsApp</option>
+              <option>Telegram</option>
               <option>Ligação</option>
               <option>Outro</option>
             </select>
