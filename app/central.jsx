@@ -342,47 +342,93 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
   </section>
 }
 
-export function UsuariosAprovados({db,usuario,versao,alterar,ocupado}) {
+export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,ocupado}) {
   const limite=10
   const [pagina,setPagina]=useState(0)
   const [lista,setLista]=useState([])
   const [total,setTotal]=useState(0)
   const [carregando,setCarregando]=useState(true)
   const [erro,setErro]=useState('')
+  const [verRemovidos,setVerRemovidos]=useState(false)
+  const [suportaRemocao,setSuportaRemocao]=useState(true)
+  const [alvoRemocao,setAlvoRemocao]=useState(null)
+  const [liberarCasos,setLiberarCasos]=useState(true)
+  const dialogo=useRef(null)
+
+  useEffect(()=>{
+    if(alvoRemocao&&!dialogo.current?.open)dialogo.current?.showModal()
+    if(!alvoRemocao&&dialogo.current?.open)dialogo.current?.close()
+  },[alvoRemocao])
+
   useEffect(()=>{
     let ativo=true
     setCarregando(true)
     setErro('')
-    db.from('colaboradores').select('id,nome,papel',{count:'exact'}).order('nome').order('id')
-      .range(pagina*limite,(pagina+1)*limite-1)
-      .then(({data,count,error})=>{
-        if(!ativo)return
-        if(error){setErro(error.message);return}
-        setLista(data)
-        setTotal(count)
-        if(pagina>0&&pagina*limite>=count)setPagina(Math.max(0,Math.ceil(count/limite)-1))
-      }).catch(()=>{if(ativo)setErro('Não foi possível consultar os usuários.')})
+    async function carregar(){
+      let q=db.from('colaboradores').select('id,nome,papel,ativo,desativado_em',{count:'exact'})
+        .eq('ativo',!verRemovidos).order('nome').order('id')
+        .range(pagina*limite,(pagina+1)*limite-1)
+      let res=await q
+      if(res.error?.code==='42703'){
+        setSuportaRemocao(false)
+        res=await db.from('colaboradores').select('id,nome,papel',{count:'exact'}).order('nome').order('id')
+          .range(pagina*limite,(pagina+1)*limite-1)
+      }else if(!res.error){
+        setSuportaRemocao(true)
+      }
+      if(!ativo)return
+      if(res.error){setErro(res.error.message);return}
+      setLista(res.data||[])
+      setTotal(res.count||0)
+      if(pagina>0&&pagina*limite>=(res.count||0))setPagina(Math.max(0,Math.ceil((res.count||0)/limite)-1))
+    }
+    carregar().catch(()=>{if(ativo)setErro('Não foi possível consultar os usuários.')})
       .finally(()=>{if(ativo)setCarregando(false)})
     return()=>{ativo=false}
-  },[db,pagina,versao])
+  },[db,pagina,versao,verRemovidos])
+
   return <section className="panel">
-    <h2>Usuários aprovados</h2>
+    <div className="admin-topo">
+      <h2>{verRemovidos?'Contas removidas':'Usuários aprovados'}</h2>
+      {suportaRemocao && <div className="toolbar visualizacao" style={{marginBottom:0}}>
+        <button type="button" aria-pressed={!verRemovidos} onClick={()=>{setVerRemovidos(false);setPagina(0)}}>Ativos</button>
+        <button type="button" aria-pressed={verRemovidos} onClick={()=>{setVerRemovidos(true);setPagina(0)}}>Removidos</button>
+      </div>}
+    </div>
     {erro&&<p className="erro" role="alert">{erro}</p>}
     {carregando&&<p role="status">Carregando usuários…</p>}
-    {!carregando&&!erro&&!lista.length&&<p>Nenhum usuário aprovado nesta página.</p>}
-    <div className="table"><table><thead><tr><th scope="col">Nome</th><th scope="col">Papel</th></tr></thead>
+    {!carregando&&!erro&&!lista.length&&<p>{verRemovidos?'Nenhuma conta removida.':'Nenhum usuário aprovado nesta página.'}</p>}
+    <div className="table"><table><thead><tr><th scope="col">Nome</th><th scope="col">Papel</th>{suportaRemocao&&<th scope="col">{verRemovidos?'Removido em':'Ação'}</th>}</tr></thead>
       <tbody>{lista.map(p=>{
         const rotuloAtual=({supervisor:'Supervisor',analista_dados:'Analista de Dados',colaborador:'Colaborador'})[p.papel]||p.papel
         return <tr key={p.id}><th scope="row">{p.nome}{p.id===usuario&&' (você)'}</th><td>
-        {p.id===usuario?rotuloAtual:<select aria-label={'Papel de '+p.nome} value={p.papel} disabled={ocupado||carregando||!!erro}
+        {verRemovidos||p.id===usuario?rotuloAtual:<select aria-label={'Papel de '+p.nome} value={p.papel} disabled={ocupado||carregando||!!erro}
           onChange={e=>{
             const papel=e.target.value
             const rotulo=({supervisor:'Supervisor',analista_dados:'Analista de Dados',colaborador:'Colaborador'})[papel]||papel
             if(confirm('Alterar o papel de '+p.nome+' para '+rotulo+'?'))alterar(p,papel)
           }}><option value="colaborador">Colaborador</option><option value="supervisor">Supervisor</option><option value="analista_dados">Analista de Dados</option></select>}
-      </td></tr>})}</tbody>
+      </td>{suportaRemocao&&<td>
+        {verRemovidos
+          ? <div className="toolbar"><small>{dataHora(p.desativado_em)}</small><button type="button" disabled={ocupado||carregando} onClick={()=>{if(confirm('Reativar o acesso de '+p.nome+'?'))reativar?.(p)}}>Reativar acesso</button></div>
+          : p.id!==usuario && <button type="button" disabled={ocupado||carregando} onClick={()=>{setLiberarCasos(true);setAlvoRemocao(p)}}>Remover conta</button>}
+      </td>}</tr>})}</tbody>
     </table></div>
     <Paginas pagina={pagina} total={total} limite={limite} mudar={setPagina} ocupado={ocupado||carregando}/>
+    <dialog ref={dialogo} className="confirmacao-lote" aria-labelledby="confirmar-remocao-conta"
+      onCancel={e=>{e.preventDefault();setAlvoRemocao(null)}}>
+      <h2 id="confirmar-remocao-conta">Remover conta de {alvoRemocao?.nome}?</h2>
+      <p>O acesso ao sistema será bloqueado imediatamente. Todo o histórico de atendimentos e lotes será preservado.</p>
+      <label className="filtro-novos" style={{marginBottom:16}}>
+        <input type="checkbox" checked={liberarCasos} onChange={e=>setLiberarCasos(e.target.checked)}/>
+        Devolver casos abertos deste colaborador para Sem responsável
+      </label>
+      <div className="toolbar">
+        <button type="button" autoFocus onClick={()=>setAlvoRemocao(null)}>Cancelar</button>
+        <button type="button" className="confirmar-remocao" disabled={!alvoRemocao||ocupado}
+          onClick={()=>{const alvo=alvoRemocao;setAlvoRemocao(null);remover?.(alvo,liberarCasos)}}>Remover conta</button>
+      </div>
+    </dialog>
   </section>
 }
 

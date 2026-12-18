@@ -104,6 +104,7 @@ export default function Home() {
 function CRM({usuario,conta}) {
   const [perfil,setPerfil]=useState(null)
   const [pendente,setPendente]=useState(false)
+  const [desativado,setDesativado]=useState(false)
   const [revisao,reverPerfil]=useState(0)
   const [pedidos,setPedidos]=useState([])
   const [equipe,setEquipe]=useState([])
@@ -165,23 +166,38 @@ function CRM({usuario,conta}) {
   },[aviso])
   useEffect(()=>{
     let ativo=true
-    db.from('colaboradores').select('id,nome,papel').eq('id',usuario).maybeSingle().then(({data,error})=>{
+    async function carregarPerfil(){
+      let res=await db.from('colaboradores').select('id,nome,papel,ativo').eq('id',usuario).maybeSingle()
+      if(res.error?.code==='42703'){
+        res=await db.from('colaboradores').select('id,nome,papel').eq('id',usuario).maybeSingle()
+      }
       if (!ativo) return
-      setPerfil(data)
-      setPendente(!error && !data)
-      if (error) setErro('Não foi possível consultar seu perfil. Verifique a configuração do banco.')
-      if (error || !data) setCarregando(false)
-    })
+      if (res.data && res.data.ativo===false) {
+        setPerfil(null);setPendente(false);setDesativado(true);setCarregando(false)
+        return
+      }
+      setDesativado(false)
+      setPerfil(res.data)
+      setPendente(!res.error && !res.data)
+      if (res.error) setErro('Não foi possível consultar seu perfil. Verifique a configuração do banco.')
+      if (res.error || !res.data) setCarregando(false)
+    }
+    carregarPerfil()
     return ()=>{ativo=false}
   },[usuario,revisao])
   useEffect(()=>{
     if (!perfil) return
     let ativo=true
-    if (supervisor) db.from('colaboradores').select('id,nome').eq('papel','colaborador').order('nome').then(({data,error})=>{
-      if (!ativo) return
-      if (error) setErro(error.message)
-      else setEquipe(data)
-    })
+    if (supervisor) {
+      db.from('colaboradores').select('id,nome').eq('papel','colaborador').neq('ativo',false).order('nome').then(async ({data,error})=>{
+        if (!ativo) return
+        if (error?.code==='42703') {
+          const fb=await db.from('colaboradores').select('id,nome').eq('papel','colaborador').order('nome')
+          if (ativo && !fb.error) setEquipe(fb.data)
+        } else if (error) setErro(error.message)
+        else setEquipe(data)
+      })
+    }
     return ()=>{ativo=false}
   },[perfil,supervisor,versao])
   useEffect(()=>{
@@ -412,6 +428,10 @@ function CRM({usuario,conta}) {
     <main className="crm-conteudo">
     <header><div><span className="brand">Retenção de Frota</span><h1>{aba==='Distribuição'?'Distribuir casos':aba==='Organização'?'Demandas e movimentação':aba==='Lotes'?'Histórico de lotes':aba==='Novidades'?'Notificações':aba==='Dashboard'&&!supervisor?'Meu resumo':aba}</h1></div><div className="toolbar">{central.resumo?.semana&&<span className={'pill'+(eSemanaParcial(central.resumo.semana)?' badge-media':'')}>Base · {rotuloSemanaBase(central.resumo.semana)}</span>}<button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil"><Avatar foto={conta?.user_metadata?.foto_perfil} nome={perfil?.nome||conta?.user_metadata?.nome}/><span>Meu perfil</span></button></div></header>
     {erro && <p className="erro" role="alert">{erro}</p>}{aviso && <p className="aviso" role="status">{aviso}</p>}
+    {desativado && <section className="panel"><h2>Acesso desativado</h2>
+      <p>Sua conta foi removida pelo supervisor. Em caso de dúvida, fale com a gestão.</p>
+      <button onClick={()=>db.auth.signOut({scope:'local'})}>Sair da conta</button>
+    </section>}
     {pendente && <section className="panel"><h2>Conta aguardando aprovação</h2>
       <p>Peça ao supervisor para aprovar seu cadastro em Acessos.</p>
       <button onClick={()=>{setErro('');reverPerfil(v=>v+1)}}>Verificar aprovação</button>
@@ -459,7 +479,9 @@ function CRM({usuario,conta}) {
             }}>Aprovar colaborador</button>
           </article>)}
         </section><UsuariosAprovados db={db} usuario={usuario} versao={versao} ocupado={ocupado}
-          alterar={(p,papel)=>salvar('alterar_papel_colaborador',{p_id:p.id,p_papel:papel,p_papel_atual:p.papel},'Papel atualizado.')}/></> :
+          alterar={(p,papel)=>salvar('alterar_papel_colaborador',{p_id:p.id,p_papel:papel,p_papel_atual:p.papel},'Papel atualizado.')}
+          remover={(p,liberar)=>salvar('desativar_colaborador',{p_id:p.id,p_liberar_casos:liberar},'Conta de '+p.nome+' removida.')}
+          reativar={p=>salvar('reativar_colaborador',{p_id:p.id},'Acesso de '+p.nome+' reativado.')}/></> :
         aba==='Retornos' ? <section className="panel"><h2>Retornos programados</h2>
           {exibidas.map(c=><div className="table" key={c.etapa}><table><thead><tr><th>Caso / entregador</th><th>Prazo</th><th>Situação</th><th>Praça</th><th>Motivo</th></tr></thead>
           <tbody>{c.casos.map(item=><tr key={item.id}><th scope="row"><button disabled={ocupado} onClick={()=>abrir(item)}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}</th>
