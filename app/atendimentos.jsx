@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { PhoneCall, MessageCircle, TrendingUp, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter, EyeOff, Eye, X } from 'lucide-react'
 import { hoje } from './operacao.mjs'
+import { eSemanaParcial } from './indicadores.mjs'
 
 function segundaFeira(data) {
   if (!data) return ''
@@ -562,7 +563,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
           <div>
             <h3>
               {comp?.disponivel
-                ? `Evolução da base ${semanaCurta(comp.semana_anterior)} → ${semanaCurta(comp.semana_atual)} (${inteiro(comp.comparados)})`
+                ? `Evolução da base ${semanaCurta(comp.semana_anterior)} → ${semanaCurta(comp.semana_atual)}${eSemanaParcial(comp.semana_atual) ? ' (Parcial)' : ''} (${inteiro(comp.comparados)})`
                 : 'Evolução da base (Power BI)'}
             </h3>
             {comp?.disponivel ? <>

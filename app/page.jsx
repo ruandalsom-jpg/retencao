@@ -7,7 +7,7 @@ import { Calendar, Star, User } from 'lucide-react'
 import { hoje, normalize, topicosRelatados } from './operacao.mjs'
 import { Avatar, PerfilUsuario } from './perfil'
 import { MeuDia, PainelAtendimentos, PainelColaborador } from './atendimentos'
-import { indicador, tendenciaSemanal } from './indicadores.mjs'
+import { indicador, tendenciaSemanal, eSemanaParcial, rotuloSemanaBase } from './indicadores.mjs'
 import { useCentral, MenuLateral, CentralPendente, Distribuicao, Novidades, HistoricoLotes, PainelEquipe, UsuariosAprovados } from './central'
 import { NovosEntregadores } from './novos-entregadores'
 import { EspacoAdmin } from './gestao-admin'
@@ -410,7 +410,7 @@ function CRM({usuario,conta}) {
   return <div className={perfil?'crm-shell':'crm-inicial'}>
     {perfil&&<MenuLateral perfil={perfil} aba={aba} navegar={navegar} resumo={central.resumo} foto={conta?.user_metadata?.foto_perfil}/>}
     <main className="crm-conteudo">
-    <header><div><span className="brand">Retenção de Frota</span><h1>{aba==='Distribuição'?'Distribuir casos':aba==='Organização'?'Demandas e movimentação':aba==='Lotes'?'Histórico de lotes':aba==='Novidades'?'Notificações':aba==='Dashboard'&&!supervisor?'Meu resumo':aba}</h1></div><div className="toolbar">{central.resumo?.semana&&<span className="pill">Base · {central.resumo.semana}</span>}<button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil"><Avatar foto={conta?.user_metadata?.foto_perfil} nome={perfil?.nome||conta?.user_metadata?.nome}/><span>Meu perfil</span></button></div></header>
+    <header><div><span className="brand">Retenção de Frota</span><h1>{aba==='Distribuição'?'Distribuir casos':aba==='Organização'?'Demandas e movimentação':aba==='Lotes'?'Histórico de lotes':aba==='Novidades'?'Notificações':aba==='Dashboard'&&!supervisor?'Meu resumo':aba}</h1></div><div className="toolbar">{central.resumo?.semana&&<span className={'pill'+(eSemanaParcial(central.resumo.semana)?' badge-media':'')}>Base · {rotuloSemanaBase(central.resumo.semana)}</span>}<button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil"><Avatar foto={conta?.user_metadata?.foto_perfil} nome={perfil?.nome||conta?.user_metadata?.nome}/><span>Meu perfil</span></button></div></header>
     {erro && <p className="erro" role="alert">{erro}</p>}{aviso && <p className="aviso" role="status">{aviso}</p>}
     {pendente && <section className="panel"><h2>Conta aguardando aprovação</h2>
       <p>Peça ao supervisor para aprovar seu cadastro em Acessos.</p>
@@ -686,12 +686,12 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
         <button type="button" onClick={copiarNumero}>Copiar número</button>
       </div><small className="block" role="status">{copiaNumero}</small></>}
     </article>}
-    {ultima && <><h3>Última semana registrada · {ultima.semana}</h3>
+    {ultima && <><h3>Última semana registrada · {rotuloSemanaBase(ultima.semana)}</h3>
       <p>{ind?.motivo || caso.motivo} · {ultima.prioridade}</p>
       <div className="cards">{[['Horas online','horas_online'],['Pedidos','pedidos'],['Ofertas','ofertas'],['Rejeição','rejeicao_pct']].map(([nome,tipo])=><article key={tipo}><small>{nome}</small><strong>{indicador(ind?.[tipo],tipo)}</strong></article>)}</div></>}
     <h3>Evolução semanal{totalCiclos>1 && <small> · histórico unificado ({totalCiclos} ciclos do entregador)</small>}</h3>
     <div className="table"><table><thead><tr><th>Semana</th><th>Prioridade</th><th>Horas online</th><th>Pedidos</th><th>Ofertas</th><th>Rejeição (%)</th><th>Semanas sem produção</th></tr></thead>
-      <tbody>{evolucao.map(e=><tr key={e.semana}><td>{e.semana}{e.caso_id && e.caso_id!==caso.id && <small className="block">{e.caso_id.slice(0,12)}</small>}</td><td><Badge valor={e.prioridade}/></td>
+      <tbody>{evolucao.map(e=><tr key={e.semana}><td>{rotuloSemanaBase(e.semana)}{e.caso_id && e.caso_id!==caso.id && <small className="block">{e.caso_id.slice(0,12)}</small>}</td><td><Badge valor={e.prioridade}/></td>
         {['horas_online','pedidos','ofertas','rejeicao_pct','semanas_inativo'].map(k=><td key={k}>{indicador(e.indicadores?.[k],k)}</td>)}
       </tr>)}</tbody></table></div>
     <h3>Histórico de contatos ({contatos.length})</h3>
