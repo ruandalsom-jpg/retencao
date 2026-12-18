@@ -46,7 +46,7 @@ export function MenuLateral({perfil,aba,navegar,resumo,foto}) {
     <nav aria-label="Navegação principal">
       <small className="menu-grupo menu-texto">Acompanhamento</small>
       {[['Meu dia',ListTodo,'Meu dia'],['Carteira',Columns3,'Carteira',resumo?.novos],['Retornos',CalendarClock,'Retornos',resumo?.retornos],['Novidades',Bell,'Notificações',resumo?.novidades],
-        ...(perfil.papel==='supervisor'
+        ...(['supervisor','analista_dados'].includes(perfil.papel)
           ? [['Distribuição',UsersRound,'Distribuir casos'],['Organização',ClipboardList,'Demandas e Mover'],['Lotes',Archive,'Histórico de lotes'],['Dashboard',LayoutDashboard,'Dashboard'],['Acessos',ShieldCheck,'Acessos']]
           : [['Dashboard',LayoutDashboard,'Meu resumo']])].map(([id,Icone,nome,numero])=><div key={id}>
           {id==='Distribuição' && <small className="menu-grupo menu-texto">Gestão</small>}
@@ -231,6 +231,25 @@ export function Novidades({db,tick,atualizar,abrirRecorte}) {
   </section>
 }
 
+function semanasLote() {
+  const hojeSp = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+  const d = new Date(hojeSp + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
+  return Array.from({ length: 52 }, (_, i) => {
+    const seg = new Date(d)
+    seg.setUTCDate(seg.getUTCDate() - i * 7)
+    const inicio = seg.toISOString().slice(0, 10)
+    const fimDate = new Date(seg)
+    fimDate.setUTCDate(fimDate.getUTCDate() + 7)
+    const fim = fimDate.toISOString().slice(0, 10)
+    const qui = new Date(seg)
+    qui.setUTCDate(qui.getUTCDate() + 3)
+    const ano = qui.getUTCFullYear()
+    const sem = Math.ceil(((qui - Date.UTC(ano, 0, 1, 12)) / 86400000 + 1) / 7)
+    return { inicio, fim, rotulo: ano + '-W' + String(sem).padStart(2, '0') }
+  })
+}
+
 export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
   const [dados,setDados]=useState([]),[erro,setErro]=useState(''),[pagina,setPagina]=useState(0),[total,setTotal]=useState(0),[carregando,setCarregando]=useState(true)
   const [versao,setVersao]=useState(0)
@@ -238,7 +257,17 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
   const [aviso,setAviso]=useState('')
   const [remocaoAtiva,setRemocaoAtiva]=useState(false)
   const [loteSelecionado,setLoteSelecionado]=useState(null)
+  const [filtroDestino,setFiltroDestino]=useState('')
+  const [filtroAutor,setFiltroAutor]=useState('')
+  const [filtroSemana,setFiltroSemana]=useState('')
+  const [pessoas,setPessoas]=useState([])
+  const semanas=semanasLote()
   const dialogo=useRef(null)
+  useEffect(()=>{
+    let ativo=true
+    db.from('colaboradores').select('id,nome,papel').order('nome').then(({data})=>{if(ativo&&data)setPessoas(data)})
+    return()=>{ativo=false}
+  },[db,versao])
   useEffect(()=>{
     if(loteSelecionado&&!dialogo.current.open)dialogo.current.showModal()
     if(!loteSelecionado&&dialogo.current.open)dialogo.current.close()
@@ -246,9 +275,15 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
   useEffect(()=>{
     let ativo=true
     setCarregando(true)
+    const semObj=semanas.find(s=>s.inicio===filtroSemana)
     const consultar=filtrar=>{
       let busca=db.from('lotes_distribuicao').select('*,autor:colaboradores!supervisor_id(nome),destino:colaboradores!responsavel_id(nome),lote_itens(ultima_semana)',{count:'exact'})
       if(filtrar)busca=busca.is('removido_do_historico_em',null)
+      if(filtroDestino)busca=busca.eq('responsavel_id',filtroDestino)
+      if(filtroAutor)busca=busca.eq('supervisor_id',filtroAutor)
+      if(semObj){
+        busca=busca.gte('criado_em',semObj.inicio+'T00:00:00-03:00').lt('criado_em',semObj.fim+'T00:00:00-03:00')
+      }
       return busca.order('criado_em',{ascending:false}).order('id').range(pagina*20,pagina*20+19)
     }
     async function carregar(){
@@ -265,7 +300,7 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
     carregar().catch(e=>{if(ativo)setErro(e.message||'Não foi possível consultar os lotes.')})
       .finally(()=>{if(ativo)setCarregando(false)})
     return()=>{ativo=false}
-  },[db,tick,pagina,versao])
+  },[db,tick,pagina,versao,filtroDestino,filtroAutor,filtroSemana])
 
   async function remover(lote){
     setLoteSelecionado(null)
@@ -282,7 +317,15 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
     }catch(e){setErro(e.message||'Não foi possível remover o lote.')}
     finally{setRemovendo(false)}
   }
+  const colaboradores=pessoas.filter(p=>p.papel==='colaborador')
+  const gestores=pessoas.filter(p=>['supervisor','analista_dados'].includes(p.papel))
   return <section className="panel"><h2>Histórico de distribuição</h2>{erro&&<p className="erro" role="alert">{erro}</p>}{aviso&&<p className="aviso" role="status">{aviso}</p>}
+    <div className="toolbar filtros-central" style={{marginBottom:16}}>
+      <label>Colaborador<select value={filtroDestino} onChange={e=>{setFiltroDestino(e.target.value);setPagina(0)}}><option value="">Todos</option>{colaboradores.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
+      <label>Distribuído por<select value={filtroAutor} onChange={e=>{setFiltroAutor(e.target.value);setPagina(0)}}><option value="">Todos</option>{gestores.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
+      <label>Semana<select value={filtroSemana} onChange={e=>{setFiltroSemana(e.target.value);setPagina(0)}}><option value="">Todas</option>{semanas.map(s=><option key={s.inicio} value={s.inicio}>{s.rotulo}</option>)}</select></label>
+      {(filtroDestino||filtroAutor||filtroSemana)&&<button type="button" onClick={()=>{setFiltroDestino('');setFiltroAutor('');setFiltroSemana('');setPagina(0)}}>Limpar filtros</button>}
+    </div>
     {!carregando&&!remocaoAtiva&&!erro&&<p>Ative a remoção do histórico no Supabase para liberar a opção.</p>}
     <div className="table"><table><thead><tr>{['Lote','Destinatário','Casos','Semanas','Distribuído por','Data','Ação'].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{dados.map(l=><tr key={l.id}><td>{l.titulo}</td><td>{l.destino?.nome||'—'}</td><td>{l.quantidade}</td><td>{[...new Set(l.lote_itens.map(i=>i.ultima_semana))].sort().join(', ')}</td><td>{l.autor?.nome||'—'}</td><td>{dataHora(l.criado_em)}</td><td><button onClick={()=>abrirRecorte({tipo:'lote',id:l.id,titulo:l.titulo})}>Abrir lote</button> {remocaoAtiva&&<button disabled={removendo||carregando} onClick={()=>setLoteSelecionado(l)}>Remover do histórico</button>}</td></tr>)}</tbody></table></div>
     {!carregando&&!dados.length&&<p>Nenhum lote no histórico.</p>}<Paginas pagina={pagina} total={total} ocupado={carregando||removendo} mudar={setPagina}/>
@@ -328,14 +371,16 @@ export function UsuariosAprovados({db,usuario,versao,alterar,ocupado}) {
     {carregando&&<p role="status">Carregando usuários…</p>}
     {!carregando&&!erro&&!lista.length&&<p>Nenhum usuário aprovado nesta página.</p>}
     <div className="table"><table><thead><tr><th scope="col">Nome</th><th scope="col">Papel</th></tr></thead>
-      <tbody>{lista.map(p=><tr key={p.id}><th scope="row">{p.nome}{p.id===usuario&&' (você)'}</th><td>
-        {p.id===usuario?'Supervisor':<select aria-label={'Papel de '+p.nome} value={p.papel} disabled={ocupado||carregando||!!erro}
+      <tbody>{lista.map(p=>{
+        const rotuloAtual=({supervisor:'Supervisor',analista_dados:'Analista de Dados',colaborador:'Colaborador'})[p.papel]||p.papel
+        return <tr key={p.id}><th scope="row">{p.nome}{p.id===usuario&&' (você)'}</th><td>
+        {p.id===usuario?rotuloAtual:<select aria-label={'Papel de '+p.nome} value={p.papel} disabled={ocupado||carregando||!!erro}
           onChange={e=>{
             const papel=e.target.value
-            const rotulo=papel==='supervisor'?'Supervisor':'Colaborador'
+            const rotulo=({supervisor:'Supervisor',analista_dados:'Analista de Dados',colaborador:'Colaborador'})[papel]||papel
             if(confirm('Alterar o papel de '+p.nome+' para '+rotulo+'?'))alterar(p,papel)
-          }}><option value="colaborador">Colaborador</option><option value="supervisor">Supervisor</option></select>}
-      </td></tr>)}</tbody>
+          }}><option value="colaborador">Colaborador</option><option value="supervisor">Supervisor</option><option value="analista_dados">Analista de Dados</option></select>}
+      </td></tr>})}</tbody>
     </table></div>
     <Paginas pagina={pagina} total={total} limite={limite} mudar={setPagina} ocupado={ocupado||carregando}/>
   </section>

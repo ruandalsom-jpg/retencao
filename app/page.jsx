@@ -131,7 +131,7 @@ function CRM({usuario,conta}) {
   const [ids,setIds]=useState([])
   const [dono,setDono]=useState('')
   const [detalhe,setDetalhe]=useState(null)
-  const supervisor=perfil?.papel==='supervisor'
+  const supervisor=['supervisor','analista_dados'].includes(perfil?.papel)
   useEffect(()=>{
     if(!perfil || !['Carteira','Dashboard','Retornos'].includes(aba))return
     let ativo=true

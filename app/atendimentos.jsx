@@ -415,8 +415,8 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
 
   const listaEquipe = dados?.equipe || []
   const todosColaboradores = listaEquipe
-    .filter(p => autor || p.papel !== 'supervisor' || Number(p.atendidos) > 0 || Number(p.ativos_total ?? p.ainda_atribuidos ?? 0) > 0)
-    .sort((a, b) => (Number(b.atendidos || 0) - Number(a.atendidos || 0)) || (Number(b.voltaram_a_rodar || 0) - Number(a.voltaram_a_rodar || 0)) || a.nome.localeCompare(b.nome))
+    .filter(p => p.papel !== 'analista_dados' && (autor || p.papel !== 'supervisor' || Number(p.atendidos) > 0 || Number(p.ativos_total ?? p.ainda_atribuidos ?? 0) > 0))
+    .sort((a, b) => (Number(b.atendidos || 0) - Number(a.atendidos || 0)) || (Number(b.ativos_total ?? b.ainda_atribuidos ?? 0) - Number(a.ativos_total ?? a.ainda_atribuidos ?? 0)) || a.nome.localeCompare(b.nome))
 
   const colaboradoresVisiveis = todosColaboradores.filter(p => !ocultos.includes(p.id))
 
@@ -593,25 +593,29 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
         </div> : <p className="sem-registro">Nenhum motivo classificado em {rotuloSemana}.</p>}
       </section>
 
-      {/* 4) Por colaborador (faixa enxuta de cards com destaque na melhor taxa e opção de ocultar) */}
+      {/* 4) Por colaborador (faixa enxuta de cards com carteira ativa, destaque na melhor taxa e opção de ocultar) */}
       <section className="panel exec-bloco">
         <div className="exec-topo-bloco">
           <h3>Por colaborador</h3>
-          {ocultos.length > 0 && <button type="button" onClick={mostrarTodos}><Eye size={13} aria-hidden="true"/> Mostrar {ocultos.length} oculto(s)</button>}
+          <div className="toolbar">
+            <span className="pill">Carteira ativa: {inteiro(colaboradoresVisiveis.reduce((s, p) => s + Number(p.ativos_total ?? p.ainda_atribuidos ?? 0), 0))} casos</span>
+            {ocultos.length > 0 && <button type="button" onClick={mostrarTodos}><Eye size={13} aria-hidden="true"/> Mostrar {ocultos.length} oculto(s)</button>}
+          </div>
         </div>
         {!colaboradoresVisiveis.length ? <p className="sem-registro">Nenhum colaborador visível neste recorte.</p> :
           <div className="exec-colab-grid">
             {colaboradoresVisiveis.map(p => {
               const ehMelhor = comp?.disponivel && p.id === melhorTaxaId
               const selecionado = autor === p.id
+              const ativos = Number(p.ativos_total ?? p.ainda_atribuidos ?? 0)
               return <div key={p.id} className={'exec-colab-card' + (ehMelhor ? ' destaque-taxa' : '') + (selecionado ? ' selecionado' : '')}
-                onClick={() => setAutor(selecionado ? '' : p.id)} title={p.nome + ' — clique para filtrar'}>
+                onClick={() => setAutor(selecionado ? '' : p.id)} title={p.nome + ' — ' + inteiro(ativos) + ' casos na carteira · clique para filtrar'}>
                 <button type="button" className="exec-colab-hide" aria-label={'Ocultar ' + p.nome} title={'Ocultar ' + p.nome}
                   onClick={e => { e.stopPropagation(); alternarOculto(p.id) }}>
                   <EyeOff size={13}/>
                 </button>
                 <b>{primeiroNome(p.nome)}</b>
-                <small>chamou {inteiro(p.atendidos)}</small>
+                <small>{inteiro(ativos)} na carteira · chamou {inteiro(p.atendidos)}</small>
                 <strong>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</strong>
                 <span className="exec-colab-sub">{ehMelhor ? 'voltaram · melhor taxa' : 'voltaram'}</span>
               </div>

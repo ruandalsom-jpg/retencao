@@ -318,4 +318,18 @@ await as(outro)
 await query("select registrar_contato('C1','Telegram','Respondeu','Contato via Telegram','manter',null,'em_contato',null)")
 await query("select registrar_contato_novo_entregador($1,'Telegram','Boas-vindas enviadas','Oi no Telegram','manter',null,'em_contato',null)",[idN1])
 console.log('PASS: canal Telegram aceito em Retenção e Novos Entregadores.')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261218002600_analista_dados_e_evolucao_semana.sql',repo),'utf8'))
+const analista='00000000-0000-4000-8000-000000000077'
+await db.exec(`insert into auth.users values('${analista}'); insert into public.colaboradores values('${analista}','Analista BI','colaborador');`)
+await as(supervisor)
+await query("select alterar_papel_colaborador($1,'analista_dados','colaborador')",[analista])
+await as(analista)
+// Analista de Dados tem permissão de supervisor no painel_atendimentos, mas não aparece na lista de equipe
+const dashW47=(await query("select painel_atendimentos('2026-11-16'::date, null, null, null) dados"))[0].dados
+assert.equal(dashW47.comparativo_base.semana_atual,'2026-W47')
+assert.equal(dashW47.comparativo_base.semana_anterior,'2026-W46')
+assert.ok(!dashW47.equipe.some(e=>e.id===analista))
+console.log('PASS: papel Analista de Dados (acesso de supervisor sem aparecer no dashboard) e evolução da base sincronizada com a semana selecionada.')
 await db.close()

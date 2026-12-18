@@ -66,7 +66,7 @@ export function PerfilUsuario({db,usuario,perfil}) {
   }
   return <div className="perfil-pagina">
     {erro&&<p role="alert" className="erro">{erro}</p>}{aviso&&<p role="status" className="aviso">{aviso}</p>}
-    <section className="panel"><div className="perfil-identidade"><Avatar foto={foto} nome={perfil?.nome} grande/><div><h2>{perfil?.nome||usuario?.user_metadata?.nome||'Meu perfil'}</h2><p>{usuario?.email}</p><span className="badge">{perfil?.papel==='supervisor'?'Supervisor':perfil?'Colaborador':'Aguardando aprovação'}</span></div></div>
+    <section className="panel"><div className="perfil-identidade"><Avatar foto={foto} nome={perfil?.nome} grande/><div><h2>{perfil?.nome||usuario?.user_metadata?.nome||'Meu perfil'}</h2><p>{usuario?.email}</p><span className="badge">{perfil?.papel==='supervisor'?'Supervisor':perfil?.papel==='analista_dados'?'Analista de Dados':perfil?'Colaborador':'Aguardando aprovação'}</span></div></div>
       <h3><Camera size={19} aria-hidden="true"/> Foto do perfil</h3><p>A foto aparece no seu menu e no acesso ao perfil. JPG, PNG ou WebP, até 5 MB. O enquadramento é centralizado.</p>
       <input className="sr-only" ref={entrada} type="file" accept="image/jpeg,image/png,image/webp" onChange={escolher} aria-label="Escolher foto de perfil" disabled={ocupado}/>
       <div className="toolbar"><button disabled={ocupado} onClick={()=>entrada.current?.click()}>Escolher foto</button><button disabled={ocupado||!foto} onClick={()=>{setFoto('');setAviso('')}}>Remover foto</button><button className="primary" disabled={ocupado||foto===original} onClick={salvar}>{ocupado?'Aguarde…':'Salvar foto'}</button>{foto!==original&&<button disabled={ocupado} onClick={()=>{setFoto(original);setErro('')}}>Cancelar alteração</button>}</div>
