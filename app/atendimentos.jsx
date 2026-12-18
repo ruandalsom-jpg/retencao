@@ -53,15 +53,15 @@ const corTopico = {
 }
 const dataHoraBR = valor => valor ? new Date(valor).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '—'
 
-function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoColaborador = false, nomeUsuario = '', abrirCaso, irParaNovos }) {
-  const [origem, setOrigem] = useState('todos')
+function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoColaborador = false, nomeUsuario = '', abrirCaso }) {
+  const origem = 'retencao'
   const [topicoFiltro, setTopicoFiltro] = useState('')
   const [busca, setBusca] = useState('')
   const [pagina, setPagina] = useState(0)
 
   useEffect(() => {
     setPagina(0)
-  }, [semana, autor, origem, topicoFiltro, busca])
+  }, [semana, autor, topicoFiltro, busca])
 
   const insightsRes = useConsulta(db, 'resumo_semanal_insights', { p_semana: semana, p_autor: autor || null }, versao)
   const chamadosRes = useConsulta(db, 'chamados_da_semana', {
@@ -95,37 +95,28 @@ function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoCol
     {modoColaborador && r && <>
       <div className="resumo-banner">
         <p>
-          Na semana <b>{rotuloSemana}</b>, {nomeUsuario ? <><b>{nomeUsuario}</b> atendeu</> : 'você atendeu'} <b>{inteiro(r.total_chamados)} {Number(r.total_chamados) === 1 ? 'entregador' : 'entregadores'}</b> ({inteiro(r.retencao_entregadores)} na Retenção e {inteiro(r.novos_entregadores)} em Novos cadastros){r.total_contatos > 0 ? <> com <b>{taxaResp}% de resposta</b></> : null}.
-          {topicos[0] && <> Principal tópico relatado: <b>{topicos[0].topico}</b> ({inteiro(topicos[0].total)} {Number(topicos[0].total) === 1 ? 'entregador' : 'entregadores'}).</>}
+          Na semana <b>{rotuloSemana}</b>, {nomeUsuario ? <><b>{nomeUsuario}</b> atendeu</> : 'você atendeu'} <b>{inteiro(r.retencao_entregadores)} {Number(r.retencao_entregadores) === 1 ? 'entregador' : 'entregadores'}</b> ({inteiro(r.retencao_contatos)} contatos){r.total_contatos > 0 ? <> com <b>{taxaResp}% de resposta</b></> : null}.
+          {topicos[0] && <> Principal tópico relatado: <b>{topicos[0].topico}</b> ({inteiro(topicos[0].retencao || topicos[0].total)} {Number(topicos[0].retencao || topicos[0].total) === 1 ? 'entregador' : 'entregadores'}).</>}
         </p>
       </div>
       <div className="kpis-admin">
         <article className="kpi-card kpi-azul">
-          <div className="kpi-head"><small>Total chamados na semana</small><span className="kpi-icon"><PhoneCall size={16}/></span></div>
-          <strong>{inteiro(r.total_chamados)}</strong>
-          <div className="kpi-meta">
-            <Delta atual={r.total_chamados} anterior={r.total_chamados_anterior}/>
-            <small>Retenção + Novos cadastros</small>
-          </div>
-        </article>
-        <article className="kpi-card kpi-roxo">
-          <div className="kpi-head"><small>Retenção</small><span className="kpi-icon"><TrendingUp size={16}/></span></div>
+          <div className="kpi-head"><small>Entregadores chamados</small><span className="kpi-icon"><PhoneCall size={16} strokeWidth={1.5}/></span></div>
           <strong>{inteiro(r.retencao_entregadores)}</strong>
           <div className="kpi-meta">
             <Delta atual={r.retencao_entregadores} anterior={r.retencao_anterior}/>
-            <small>{inteiro(r.retencao_contatos)} contatos registrados</small>
+            <small>Retenção na semana</small>
           </div>
         </article>
-        <article className="kpi-card kpi-verde">
-          <div className="kpi-head"><small>Novos cadastros</small><span className="kpi-icon"><UserPlus size={16}/></span></div>
-          <strong>{inteiro(r.novos_entregadores)}</strong>
+        <article className="kpi-card kpi-roxo">
+          <div className="kpi-head"><small>Contatos registrados</small><span className="kpi-icon"><TrendingUp size={16} strokeWidth={1.5}/></span></div>
+          <strong>{inteiro(r.retencao_contatos)}</strong>
           <div className="kpi-meta">
-            <Delta atual={r.novos_entregadores} anterior={r.novos_anterior}/>
-            <small>{inteiro(r.novos_contatos)} contatos · {inteiro(r.novos_verificados)} verificados</small>
+            <small>Tentativas na semana</small>
           </div>
         </article>
         <article className="kpi-card kpi-ciano">
-          <div className="kpi-head"><small>Taxa de resposta</small><span className="kpi-icon"><MessageCircle size={16}/></span></div>
+          <div className="kpi-head"><small>Taxa de resposta</small><span className="kpi-icon"><MessageCircle size={16} strokeWidth={1.5}/></span></div>
           <strong>{r.total_contatos > 0 ? taxaResp + '%' : '—'}</strong>
           <div className="kpi-meta">
             <small>{inteiro(r.responderam)} de {inteiro(r.total_contatos)} contatos engajaram</small>
@@ -140,7 +131,7 @@ function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoCol
         <div>
           <h2><Tag size={18} style={{ verticalAlign: '-3px', marginRight: 8 }} aria-hidden="true"/>Resumo semanal por tópicos ({rotuloSemana})</h2>
           <p className="admin-sub">
-            O que os entregadores relataram na semana (Retenção + Novos cadastros). Clique em um tópico para filtrar a lista abaixo.
+            O que os entregadores relataram na semana. Clique em um tópico para filtrar a lista abaixo.
           </p>
         </div>
         {!modoColaborador && r && <span className="pill">Retenção: {inteiro(r.retencao_entregadores)} · Novos cadastros: {inteiro(r.novos_entregadores)}</span>}
@@ -201,17 +192,12 @@ function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoCol
       <div className="admin-topo">
         <div>
           <h2><ListFilter size={18} style={{ verticalAlign: '-3px', marginRight: 8 }} aria-hidden="true"/>Entregadores chamados em {rotuloSemana}</h2>
-          <p className="admin-sub">Listagem organizada por semana (20 por página) para acompanhar Retenção e Novos cadastros sem poluir a tela.</p>
+          <p className="admin-sub">Listagem organizada por semana (20 por página).</p>
         </div>
         {lista && <span className="pill">{inteiro(lista.total)} registros</span>}
       </div>
       <div className="toolbar filtros-central" style={{ marginBottom: 12 }}>
-        <div className="toolbar visualizacao" aria-label="Origem dos chamados">
-          {[['todos', 'Todos'], ['retencao', 'Retenção'], ['novos', 'Novos cadastros']].map(([id, rotulo]) =>
-            <button key={id} type="button" aria-pressed={origem === id} onClick={() => setOrigem(id)}>{rotulo}</button>
-          )}
-        </div>
-        <label>Buscar entregador ou observação<input value={busca} placeholder="Nome, UUID ou texto…" onChange={e => setBusca(e.target.value)}/></label>
+        <label>Buscar entregador ou observação<input value={busca} placeholder="Buscar" onChange={e => setBusca(e.target.value)}/></label>
         {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> Tópico: {topicoFiltro}</button>}
       </div>
 
@@ -273,7 +259,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, irParaNovos }
       <div className="admin-topo">
         <div>
           <h2>Meu resumo semanal</h2>
-          <p className="admin-sub">Seus atendimentos na Retenção e em Novos cadastros, tópicos relatados e lista de quem você chamou.</p>
+          <p className="admin-sub">Seus atendimentos na Retenção, tópicos relatados e lista de quem você chamou.</p>
         </div>
         <span className="pill">Semana · {rotuloSemana}</span>
       </div>
@@ -382,7 +368,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
   const [prioridade, setPrioridade] = useState('')
   const [ocultos, setOcultos] = useState([])
   const [editandoOcultos, setEditandoOcultos] = useState(false)
-  const [origemLista, setOrigemLista] = useState('todos')
+  const origemLista = 'retencao'
   const [topicoFiltro, setTopicoFiltro] = useState('')
   const [buscaLista, setBuscaLista] = useState('')
   const [paginaLista, setPaginaLista] = useState(0)
@@ -397,7 +383,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
 
   useEffect(() => {
     setPaginaLista(0)
-  }, [semana, autor, origemLista, topicoFiltro, buscaLista])
+  }, [semana, autor, topicoFiltro, buscaLista])
 
   function alternarOculto(id) {
     setOcultos(atual => {
@@ -529,8 +515,8 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
           <strong>{inteiro(resumo.atendidos)}</strong>
         </div>
         <div className="exec-kpi">
-          <small>Novos cadastros</small>
-          <strong>{inteiro(novosCadastrosQtd)}</strong>
+          <small>Contatos</small>
+          <strong>{inteiro(totalTentativas)}</strong>
         </div>
         <div className="exec-kpi">
           <small>Sem resposta</small>
@@ -642,11 +628,6 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
         <summary>Ver entregadores chamados em {rotuloSemana} ({listaChamados ? inteiro(listaChamados.total) : '…'})</summary>
         <div className="detalhes-admin-corpo">
           <div className="toolbar filtros-central">
-            <div className="toolbar visualizacao" aria-label="Origem dos chamados">
-              {[['todos', 'Todos'], ['retencao', 'Retenção'], ['novos', 'Novos cadastros']].map(([id, rotulo]) =>
-                <button key={id} type="button" aria-pressed={origemLista === id} onClick={() => setOrigemLista(id)}>{rotulo}</button>
-              )}
-            </div>
             <label>Buscar<input value={buscaLista} placeholder="Buscar" onChange={e => setBuscaLista(e.target.value)}/></label>
             {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
           </div>

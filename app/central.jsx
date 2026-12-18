@@ -45,7 +45,7 @@ export function MenuLateral({perfil,aba,navegar,resumo,foto}) {
     <button className="recolher-menu" onClick={()=>setRecolhido(!recolhido)} aria-label={recolhido?'Expandir menu':'Recolher menu'} aria-expanded={!recolhido}>{recolhido?<PanelLeftOpen size={16} strokeWidth={1.5}/>:<PanelLeftClose size={16} strokeWidth={1.5}/>}</button>
     <nav aria-label="Navegação principal">
       <small className="menu-grupo menu-texto">Acompanhamento</small>
-      {[['Meu dia',ListTodo,'Meu dia'],['Carteira',Columns3,'Carteira',resumo?.novos],['Novos entregadores',UserPlus,'Novos entregadores'],['Retornos',CalendarClock,'Retornos',resumo?.retornos],['Novidades',Bell,'Notificações',resumo?.novidades],
+      {[['Meu dia',ListTodo,'Meu dia'],['Carteira',Columns3,'Carteira',resumo?.novos],['Retornos',CalendarClock,'Retornos',resumo?.retornos],['Novidades',Bell,'Notificações',resumo?.novidades],
         ...(perfil.papel==='supervisor'
           ? [['Distribuição',UsersRound,'Distribuir casos'],['Organização',ClipboardList,'Demandas e Mover'],['Lotes',Archive,'Histórico de lotes'],['Dashboard',LayoutDashboard,'Dashboard'],['Acessos',ShieldCheck,'Acessos']]
           : [['Dashboard',LayoutDashboard,'Meu resumo']])].map(([id,Icone,nome,numero])=><div key={id}>
