@@ -621,6 +621,26 @@ progress { width: 100%; height: 6px; accent-color: var(--destaque); }
 .exec-barra-valor-curto { color: var(--texto); font-weight: 500; }
 .exec-nota { margin: 12px 0 0; font-size: 12px; color: var(--suave); }
 
+/* Gráficos modernos do painel individual do colaborador */
+.colab-colunas-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; align-items: end; height: 176px; padding-top: 8px; }
+.colab-col-item { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; }
+.colab-col-valor { font-family: var(--font-mono), monospace; font-size: 12px; color: var(--secundario); min-height: 16px; font-variant-numeric: tabular-nums; }
+.colab-col-trilha { flex: 1; width: 100%; max-width: 36px; display: flex; align-items: flex-end; background: var(--elevado); border-radius: 6px; overflow: hidden; }
+.colab-col-barra { width: 100%; background: var(--borda-forte); border-radius: 6px 6px 0 0; }
+.colab-col-barra.pico { background: var(--destaque); }
+.colab-col-rotulo { font-family: var(--font-mono), monospace; font-size: 12px; color: var(--suave); }
+
+.colab-donut-wrap { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.colab-donut-box { position: relative; width: 120px; height: 120px; flex-shrink: 0; }
+.colab-donut-centro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.colab-donut-centro strong { font-family: var(--font-mono), monospace; font-size: 20px; line-height: 1.1; font-weight: 500; font-variant-numeric: tabular-nums; }
+.colab-donut-centro small { font-size: 11px; color: var(--suave); }
+.colab-donut-legenda { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 8px; }
+.colab-legenda-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.colab-legenda-linha > span { display: inline-flex; align-items: center; gap: 8px; color: var(--texto); }
+.colab-legenda-linha > b { font-family: var(--font-mono), monospace; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--texto); }
+.colab-legenda-linha > b small { font-weight: 400; color: var(--suave); }
+
 .exec-colab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 12px; }
 .exec-colab-card {
   position: relative;

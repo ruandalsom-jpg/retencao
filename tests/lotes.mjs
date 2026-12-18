@@ -332,4 +332,13 @@ assert.equal(dashW47.comparativo_base.semana_atual,'2026-W47')
 assert.equal(dashW47.comparativo_base.semana_anterior,'2026-W46')
 assert.ok(!dashW47.equipe.some(e=>e.id===analista))
 console.log('PASS: papel Analista de Dados (acesso de supervisor sem aparecer no dashboard) e evolução da base sincronizada com a semana selecionada.')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261218002700_resumo_colaborador_graficos.sql',repo),'utf8'))
+await as(outro)
+const resColab=(await query("select resumo_semanal_insights((now() at time zone 'America/Sao_Paulo')::date, null) d"))[0].d
+assert.equal(resColab.por_dia.length,7)
+assert.ok(resColab.por_dia.some(d=>d.contatos>0))
+assert.ok(Object.keys(resColab.resultados).length>0)
+console.log('PASS: resumo individual do colaborador retorna ritmo diário (7 dias) e quebra por resultado.')
 await db.close()

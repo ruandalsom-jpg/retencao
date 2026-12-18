@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { PhoneCall, MessageCircle, TrendingUp, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter, EyeOff, Eye, X } from 'lucide-react'
+import { PhoneCall, MessageCircle, TrendingUp, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter, EyeOff, Eye, X, Copy, Check } from 'lucide-react'
 import { hoje } from './operacao.mjs'
 import { eSemanaParcial } from './indicadores.mjs'
 
@@ -249,27 +249,253 @@ function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoCol
   </>
 }
 
-export function PainelColaborador({ db, perfil, versao, abrirCaso, irParaNovos }) {
+function DonutResultados({ resultados, total, taxaResp }) {
+  const raio = 44
+  const circunferencia = 2 * Math.PI * raio
+  const lista = Object.entries(resultados || {})
+    .filter(([, q]) => Number(q) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+
+  let acumulado = 0
+  const fatias = lista.map(([nome, qtd]) => {
+    const fracao = total > 0 ? Number(qtd) / total : 0
+    const comprimento = fracao * circunferencia
+    const offset = -acumulado * circunferencia
+    acumulado += fracao
+    const cor = nome === 'Sem resposta' ? 'var(--negativo)'
+      : nome === 'Retornou à operação' ? 'var(--positivo)'
+      : nome === 'Respondeu' ? 'var(--destaque)'
+      : nome === 'Solicitou retorno' ? 'var(--alerta)'
+      : 'var(--suave)'
+    return { nome, qtd: Number(qtd), comprimento, offset, cor }
+  })
+
+  return <div className="colab-donut-wrap">
+    <div className="colab-donut-box">
+      <svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+        <circle cx="60" cy="60" r={raio} fill="none" stroke="var(--elevado)" strokeWidth="12" />
+        {fatias.map(f => (
+          <circle
+            key={f.nome}
+            cx="60"
+            cy="60"
+            r={raio}
+            fill="none"
+            stroke={f.cor}
+            strokeWidth="12"
+            strokeDasharray={`${Math.max(0, f.comprimento - 1.5)} ${circunferencia}`}
+            strokeDashoffset={f.offset}
+            transform="rotate(-90 60 60)"
+          />
+        ))}
+      </svg>
+      <div className="colab-donut-centro">
+        <strong>{total > 0 ? taxaResp + '%' : '—'}</strong>
+        <small>resposta</small>
+      </div>
+    </div>
+    <div className="colab-donut-legenda">
+      {fatias.length ? fatias.map(f => (
+        <div key={f.nome} className="colab-legenda-linha">
+          <span><i className="ponto-cor" style={{ background: f.cor }} />{nomeCurtoResultado(f.nome)}</span>
+          <b>{inteiro(f.qtd)} <small>({pct(f.qtd, total)}%)</small></b>
+        </div>
+      )) : <p className="sem-registro">Sem contatos registrados nesta semana.</p>}
+    </div>
+  </div>
+}
+
+export function PainelColaborador({ db, perfil, versao, abrirCaso }) {
   const [semana, setSemana] = useState(() => segundaFeira(hoje()))
+  const [topicoFiltro, setTopicoFiltro] = useState('')
+  const [busca, setBusca] = useState('')
+  const [pagina, setPagina] = useState(0)
+  const [copiado, setCopiado] = useState(false)
+
+  useEffect(() => {
+    setPagina(0)
+  }, [semana, topicoFiltro, busca])
+
   const semanas = semanasDisponiveis()
   const rotuloSemana = semanas.find(s => s.segunda === semana)?.rotulo || semana
 
-  return <section className="admin-dashboard">
-    <section className="panel admin-filtros">
-      <div className="admin-topo">
+  const insightsRes = useConsulta(db, 'resumo_semanal_insights', { p_semana: semana, p_autor: null }, versao)
+  const chamadosRes = useConsulta(db, 'chamados_da_semana', {
+    p_semana: semana, p_autor: null, p_origem: 'retencao',
+    p_topico: topicoFiltro || null, p_busca: busca.trim() || null, p_pagina: pagina,
+  }, versao)
+
+  const dados = insightsRes?.dados
+  const r = dados?.resumo
+  const topicos = dados?.topicos || []
+  const porDia = dados?.por_dia || []
+  const resultados = dados?.resultados || {}
+  const lista = chamadosRes?.dados
+
+  const totalContatos = Number(r?.retencao_contatos ?? r?.total_contatos ?? 0)
+  const totalEntregadores = Number(r?.retencao_entregadores ?? r?.total_chamados ?? 0)
+  const taxaResp = r ? pct(r.responderam, totalContatos) : 0
+  const diasAtivos = porDia.filter(d => Number(d.contatos || 0) > 0).length
+  const maxDia = Math.max(1, ...porDia.map(d => Number(d.contatos || 0)))
+  const maxTopico = Math.max(1, ...topicos.map(t => Number(t.total || 0)))
+  const totalMotivos = topicos.reduce((s, t) => s + Number(t.total || 0), 0)
+
+  async function copiarRelatorio() {
+    if (!r) return
+    const linhasRes = Object.entries(resultados)
+      .filter(([, q]) => Number(q) > 0)
+      .sort((a, b) => Number(b[1]) - Number(a[1]))
+      .map(([k, q]) => `• ${nomeCurtoResultado(k)}: ${inteiro(q)} (${pct(q, totalContatos)}%)`)
+    const linhasTop = topicos.slice(0, 5)
+      .map(t => `• ${nomeCurtoTopico[t.topico] || t.topico}: ${inteiro(t.total)}`)
+    const diff = totalEntregadores - Number(r.retencao_anterior || 0)
+    const texto = [
+      `*Resumo Semanal — ${rotuloSemana}*`,
+      `Colaborador: ${perfil?.nome || '—'}`,
+      ``,
+      `• Entregadores chamados: *${inteiro(totalEntregadores)}* (${diff >= 0 ? '+' : ''}${inteiro(diff)} vs sem. passada)`,
+      `• Contatos registrados: *${inteiro(totalContatos)}*`,
+      `• Taxa de resposta: *${totalContatos > 0 ? taxaResp + '%' : '—'}*`,
+      ...(linhasRes.length ? [``, `*Resultados:*`, ...linhasRes] : []),
+      ...(linhasTop.length ? [``, `*Principais motivos relatados:*`, ...linhasTop] : []),
+    ].join('\n')
+    try {
+      await navigator.clipboard.writeText(texto)
+      setCopiado(true)
+      setTimeout(() => setCopiado(false), 3000)
+    } catch {}
+  }
+
+  return <section className="exec-dashboard">
+    <section className="panel exec-filtros">
+      <div className="exec-topo">
         <div>
-          <h2>Meu resumo semanal</h2>
-          <p className="admin-sub">Seus atendimentos na Retenção, tópicos relatados e lista de quem você chamou.</p>
+          <h2>Meu resumo · {perfil?.nome}</h2>
+          <p className="admin-sub">Seus atendimentos, ritmo diário e motivos relatados para acompanhar e copiar no relatório semanal.</p>
         </div>
-        <span className="pill">Semana · {rotuloSemana}</span>
+        <div className="toolbar">
+          <span className="exec-semana-tag">{rotuloSemana}</span>
+          <button type="button" className="primary" disabled={!r} onClick={copiarRelatorio}>
+            {copiado ? <><Check size={14} strokeWidth={1.5} aria-hidden="true"/> Resumo copiado</> : <><Copy size={14} strokeWidth={1.5} aria-hidden="true"/> Copiar para relatório</>}
+          </button>
+        </div>
       </div>
       <div className="toolbar filtros-central">
-        <label>Semana de atendimentos<select value={semana} onChange={e => setSemana(e.target.value)}>
+        <label>Semana<select value={semana} onChange={e => setSemana(e.target.value)}>
           {semanas.map(({ segunda, rotulo }) => <option key={segunda} value={segunda}>{rotulo}</option>)}
         </select></label>
       </div>
     </section>
-    <BlocoInsightsTopicos db={db} semana={semana} rotuloSemana={rotuloSemana} autor={null} versao={versao} modoColaborador nomeUsuario={perfil?.nome} abrirCaso={abrirCaso} irParaNovos={irParaNovos}/>
+
+    {insightsRes?.erro ? <p className="erro" role="alert">{insightsRes.erro}</p> : !dados ? <p role="status">Carregando seu resumo semanal…</p> : <>
+      {/* 4 KPIs limpos */}
+      <div className="exec-kpis">
+        <div className="exec-kpi">
+          <small>Entregadores chamados</small>
+          <strong>{inteiro(totalEntregadores)}</strong>
+          <Delta atual={totalEntregadores} anterior={r.retencao_anterior} />
+        </div>
+        <div className="exec-kpi">
+          <small>Contatos registrados</small>
+          <strong>{inteiro(totalContatos)}</strong>
+          <small className="texto-suave">tentativas em {rotuloSemana}</small>
+        </div>
+        <div className="exec-kpi">
+          <small>Taxa de resposta</small>
+          <strong>{totalContatos > 0 ? taxaResp + '%' : '—'}</strong>
+          <small className="texto-suave">{inteiro(r.responderam)} engajaram</small>
+        </div>
+        <div className="exec-kpi">
+          <small>Dias ativos</small>
+          <strong>{porDia.length ? `${diasAtivos}/7` : '—'}</strong>
+          <small className="texto-suave">com atendimentos</small>
+        </div>
+      </div>
+
+      {/* 2 Gráficos modernos lado a lado: Ritmo diário + Donut de Resultados */}
+      <section className="panel exec-bloco">
+        <div className="exec-duplo">
+          <div>
+            <h3>Ritmo diário ({rotuloSemana})</h3>
+            {porDia.length ? <div className="colab-colunas-chart" role="img" aria-label={'Contatos por dia em ' + rotuloSemana}>
+              {porDia.map(d => {
+                const qtd = Number(d.contatos || 0)
+                const altura = qtd > 0 ? Math.max(10, Math.round((qtd / maxDia) * 100)) : 0
+                const pico = qtd > 0 && qtd === maxDia
+                return <div key={d.dia} className="colab-col-item" title={`${d.rotulo} (${dataBR(d.dia)}): ${qtd} contatos · ${d.entregadores} entregadores`}>
+                  <span className="colab-col-valor">{qtd > 0 ? inteiro(qtd) : ''}</span>
+                  <div className="colab-col-trilha">
+                    <div className={'colab-col-barra' + (pico ? ' pico' : '')} style={{ height: altura + '%' }} />
+                  </div>
+                  <span className="colab-col-rotulo">{d.rotulo}</span>
+                </div>
+              })}
+            </div> : <p className="sem-registro">Rode Ativar-Resumo-Colaborador-Graficos.sql no Supabase para liberar o gráfico diário.</p>}
+          </div>
+
+          <div>
+            <h3>Resultado dos atendimentos ({inteiro(totalContatos)})</h3>
+            <DonutResultados resultados={resultados} total={totalContatos} taxaResp={taxaResp} />
+          </div>
+        </div>
+      </section>
+
+      {/* Motivos relatados */}
+      <section className="panel exec-bloco">
+        <div className="exec-topo-bloco">
+          <h3>Motivos relatados ({inteiro(totalMotivos)} entregadores)</h3>
+          {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> Limpar: {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
+        </div>
+        {topicos.length ? <div className="exec-barras exec-barras-motivos">
+          {topicos.map(t => {
+            const isVermelho = t.topico === 'Sem retorno / não atendeu'
+            const largura = Math.max(3, Math.round((Number(t.total) / maxTopico) * 100))
+            const ativo = topicoFiltro === t.topico
+            return <div key={t.topico} className={'exec-barra-linha clicavel' + (ativo ? ' ativa' : '')}
+              onClick={() => setTopicoFiltro(ativo ? '' : t.topico)}
+              role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTopicoFiltro(ativo ? '' : t.topico) } }}>
+              <span className="exec-barra-rotulo" title={t.topico}>{nomeCurtoTopico[t.topico] || t.topico}</span>
+              <div className="exec-barra-trilha"><div className={'exec-barra-fill ' + (isVermelho ? 'vermelho' : 'azul')} style={{ width: largura + '%' }}/></div>
+              <span className="exec-barra-valor exec-barra-valor-curto">{inteiro(t.total)}</span>
+            </div>
+          })}
+        </div> : <p className="sem-registro">Nenhum motivo classificado em {rotuloSemana}.</p>}
+      </section>
+
+      {/* Lista paginada de quem chamou */}
+      <section className="panel exec-bloco">
+        <div className="exec-topo-bloco">
+          <h3>Entregadores que você chamou em {rotuloSemana}</h3>
+          {lista && <span className="pill">{inteiro(lista.total)} registros</span>}
+        </div>
+        <div className="toolbar filtros-central" style={{ marginBottom: 12 }}>
+          <label>Buscar<input value={busca} placeholder="Buscar" onChange={e => setBusca(e.target.value)} /></label>
+          {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
+        </div>
+        {chamadosRes?.erro ? <p className="erro" role="alert">{chamadosRes.erro}</p> :
+          !lista ? <p role="status">Carregando lista…</p> :
+          !lista.itens.length ? <p className="sem-registro">Nenhum entregador chamado neste recorte.</p> : <>
+            <div className="table"><table className="carteira-lista">
+              <thead><tr><th>Entregador</th><th>Resultado / Motivo</th><th>Observação</th><th>Quando</th></tr></thead>
+              <tbody>{lista.itens.map(item => <tr key={item.evento_id} className="caso-linha" onClick={() => abrirCaso?.({
+                id: item.registro_id, entregador_id: item.entregador_id, nome_entregador: item.nome,
+                praca: item.praca, etapa: item.etapa, aberto: item.aberto, responsavel_id: item.responsavel_id,
+                semana_entrada: item.semana_entrada, motivo: item.motivo, prioridade: item.prioridade, proximo_contato: item.proximo_contato,
+              })}>
+                <th scope="row"><b>{item.nome}</b><small className="block">{item.registro_id.slice(0, 12)}{item.praca ? ' · ' + item.praca : ''}</small></th>
+                <td><b>{item.resultado}</b>{item.canal ? <small> · {item.canal}</small> : null}{item.topico && <small className="block">{nomeCurtoTopico[item.topico] || item.topico}</small>}</td>
+                <td>{item.observacao || <small className="texto-suave">—</small>}</td>
+                <td>{dataHoraBR(item.criado_em)}</td>
+              </tr>)}</tbody>
+            </table></div>
+            {lista.total > lista.limite && <div className="toolbar paginacao-central">
+              <small>{inteiro(lista.total)} registros · página {pagina + 1} de {Math.max(1, Math.ceil(lista.total / lista.limite))}</small>
+              <button disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</button>
+              <button disabled={(pagina + 1) * lista.limite >= lista.total} onClick={() => setPagina(pagina + 1)}>Próxima</button>
+            </div>}
+          </>}
+      </section>
+    </>}
   </section>
 }
 
