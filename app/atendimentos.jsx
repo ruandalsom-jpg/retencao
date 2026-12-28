@@ -28,13 +28,6 @@ function periodoSemanaBR(segundaStr) {
   return `${fmt(ini)} a ${fmt(fim)}`
 }
 
-function semanaIsoAnterior(segundaStr) {
-  if (!segundaStr) return ''
-  const dia = new Date(segundaStr + 'T12:00:00Z')
-  dia.setUTCDate(dia.getUTCDate() - 7)
-  return rotuloSemanaIso(dia.toISOString().slice(0, 10))
-}
-
 function diaAntesSemanaBR(iso) {
   const m = /^(\d{4})-W(\d{2})$/.exec(String(iso || ''))
   if (!m) return ''
@@ -378,8 +371,8 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
 
     {insightsRes?.erro ? <p className="erro" role="alert">{insightsRes.erro}</p> : !dados ? <p role="status">Carregando seu resumo semanal…</p> : <>
       <section className="panel exec-contexto" aria-label="Contexto das semanas">
-        <span><b>Atendimentos:</b> {periodoSemanaBR(semana)} <small>(fila da base {semanaCurta(semanaIsoAnterior(semana))})</small></span>
-        {ev?.disponivel && <span><b>Evolução medida:</b> {semanaCurta(ev.semana_anterior)} → {semanaCurta(ev.semana_atual)} <small>(contatos até {diaAntesSemanaBR(ev.semana_atual)})</small></span>}
+        <span><b>Atendimentos:</b> {periodoSemanaBR(semana)} <small>(ações registradas na semana · inclui follow-up de semanas anteriores)</small></span>
+        {ev?.disponivel && <span><b>Retorno fechado:</b> {semanaCurta(ev.semana_anterior)} → {semanaCurta(ev.semana_atual)} <small>(contatos até {diaAntesSemanaBR(ev.semana_atual)})</small></span>}
       </section>
       <div className="exec-kpis">
         <div className="exec-kpi">
@@ -417,7 +410,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
 
       {ev?.disponivel && (
         <section className="panel exec-strip" aria-label="Sua evolução causal">
-          <small className="mix-label">Sua evolução ({semanaCurta(ev.semana_anterior)} → {semanaCurta(ev.semana_atual)}):</small>
+          <small className="mix-label">Retorno fechado ({semanaCurta(ev.semana_anterior)} → {semanaCurta(ev.semana_atual)} · até {diaAntesSemanaBR(ev.semana_atual)}):</small>
           <button type="button" aria-pressed={abrirProva && tipoEvolucao === 'voltaram_validos'} className={'exec-strip-chip clicavel' + (abrirProva && tipoEvolucao === 'voltaram_validos' ? ' ativo' : '')} onClick={() => abrirTipoProva('voltaram_validos')}>
             Voltaram c/ contato válido <b>{inteiro(ev.voltaram_a_rodar)}</b>
           </button>
@@ -720,7 +713,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
 
     {consulta?.erro ? <p className="erro" role="alert">{consulta.erro}</p> : !dados ? <p role="status">Carregando indicadores…</p> : <>
       <section className="panel exec-contexto" aria-label="Contexto das semanas">
-        <span><b>Atendimentos:</b> {periodoSemanaBR(semana)} <small>(fila da base {semanaCurta(semanaIsoAnterior(semana))})</small></span>
+        <span><b>Atendimentos:</b> {periodoSemanaBR(semana)} <small>(ações registradas na semana · inclui follow-up de semanas anteriores)</small></span>
         {comp?.disponivel && <>
           <span><b>Evolução medida:</b> {semanaCurta(comp.semana_anterior)} → {semanaCurta(comp.semana_atual)}{comp.parcial ? ' (Parcial)' : ''}</span>
           <span><b>Crédito de retorno:</b> contatos até {diaAntesSemanaBR(comp.semana_atual)} <small>(os de {semanaCurta(rotuloSemana)} entram após fechar {semanaCurta(rotuloSemana)})</small></span>
@@ -734,6 +727,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
           <strong>{inteiro(resumo.atendidos)}</strong>
           <div className="exec-kpi-rodape">
             <Delta atual={resumo.atendidos} anterior={resumo.atendidos_anterior} />
+            <small className="exec-kpi-sub">inclui follow-ups</small>
           </div>
         </div>
         <div className="exec-kpi">
@@ -886,25 +880,33 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
                   <button type="button" className="exec-colab-card-btn"
                     aria-pressed={selecionado}
                     onClick={() => setAutor(selecionado ? '' : p.id)}
-                    title={p.nome + ' — ' + inteiro(ativos) + ' ativos · clique para filtrar'}>
+                    title={p.nome + ' — ' + inteiro(p.atendidos) + ' chamados em ' + semanaCurta(rotuloSemana) + ' (inclui casos que já saíram da carteira) · ' + inteiro(ativos) + ' ativos agora'}>
                     <div className="exec-colab-head">
                       <b>{primeiroNome(p.nome)}</b>
                       {ehMelhor && <span className="badge badge-destaque">Melhor taxa</span>}
                     </div>
-                    <span className="exec-colab-carteira">{inteiro(ativos)} ativos · {inteiro(p.atendidos)} chamados</span>
-                    <div className="exec-colab-hero">
-                      <strong>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</strong>
-                      <span>voltaram</span>
+                    <div className="exec-colab-esforco">
+                      <span><b>{inteiro(p.atendidos)}</b> chamados em {semanaCurta(rotuloSemana)}</span>
+                      <small>{inteiro(ativos)} ativos agora</small>
                     </div>
-                    <span className="exec-colab-sub">
-                      {eleg > 0
-                        ? `de ${inteiro(eleg)} elegíveis${comp?.disponivel ? ` (${pct(p.voltaram_a_rodar, eleg)}%)` : ''}`
-                        : '0 elegíveis'}
-                    </span>
+                    <div className="exec-colab-retorno">
+                      <span className="exec-colab-bloco-label">
+                        {comp?.disponivel ? `Retorno ${semanaCurta(comp.semana_anterior)} → ${semanaCurta(comp.semana_atual)} · até ${diaAntesSemanaBR(comp.semana_atual)}` : 'Retorno fechado'}
+                      </span>
+                      <div className="exec-colab-hero">
+                        <strong>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</strong>
+                        <span>voltaram</span>
+                      </div>
+                      <span className="exec-colab-sub">
+                        {eleg > 0
+                          ? `de ${inteiro(eleg)} elegíveis${comp?.disponivel ? ` (${pct(p.voltaram_a_rodar, eleg)}%)` : ''}`
+                          : '0 elegíveis'}
+                      </span>
+                    </div>
                     <dl className="exec-colab-metrics">
-                      <dt>Resposta</dt>
+                      <dt>Resposta ({semanaCurta(rotuloSemana)})</dt>
                       <dd>{Number(p.atendidos || 0) > 0 ? pct(p.responderam, p.atendidos) + '%' : '—'}</dd>
-                      <dt>Melhoraram</dt>
+                      <dt>Melhoraram{comp?.disponivel ? ` (${semanaCurta(comp.semana_atual)})` : ''}</dt>
                       <dd>{inteiro(p.melhoraram || 0)}</dd>
                       {temMediana && <>
                         <dt>1º contato</dt>
