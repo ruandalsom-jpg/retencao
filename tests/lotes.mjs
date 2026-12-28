@@ -929,4 +929,77 @@ assert.equal(insMot.resumo.total_contatos,4,'Contagem de tentativas não é alte
 assert.equal(insMot.resultados['Sem resposta'],3,'Resultado de tentativas mantém as 3 Sem resposta')
 
 console.log('PASS: Opção B Motivos relatados (entregador com motivo real sai de Sem retorno / não atendeu sem alterar tentativas).')
+
+// Suíte #26: Edição auditada de contato/telefone do entregador (CelularManual protegido da sincronização + quarentena 2A)
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003700_atualizar_contato_driver.sql',repo),'utf8'))
+
+const mkTel=(semana,uuid,cel)=>{
+  const colunas=Array(26).fill('')
+  colunas[0]=semana; colunas[1]=uuid; colunas[2]='FORTALEZA'; colunas[3]='IRACEMA'
+  colunas[4]='Inatividade prolongada'; colunas[5]='Reativacao'; colunas[6]='0'; colunas[8]='6'; colunas[9]=cel; colunas[10]='0'
+  return {semana,entregador_id:uuid,nome_entregador:'Driver '+uuid,praca:'FORTALEZA',colunas}
+}
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W51',JSON.stringify([
+  mkTel('2026-W51','tel-edit','85988887777'),
+  mkTel('2026-W51','tel-alheio','85977776666'),
+  mkTel('2026-W51','tel-quarentena','85966665555'),
+])])
+const idTel=Object.fromEntries((await query("select id,entregador_id from public.casos where entregador_id like 'tel-%'")).map(r=>[r.entregador_id,r.id]))
+
+const outroColab='00000000-0000-0000-0000-000000000099'
+await query("insert into auth.users(id) values ($1) on conflict do nothing",[outroColab])
+await query("insert into public.colaboradores(id,nome,papel,ativo) values ($1,'Outro Tel','colaborador',true) on conflict do nothing",[outroColab])
+
+await as(supervisor)
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([
+  {id:idTel['tel-edit'],responsavel_id:null},
+  {id:idTel['tel-quarentena'],responsavel_id:null},
+]),colabLife,'Lote Tel Colab'])
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([
+  {id:idTel['tel-alheio'],responsavel_id:null},
+]),outroColab,'Lote Tel Outro'])
+
+// Colaborador edita próprio caso e rejeita número inválido
+await as(colabLife)
+await assert.rejects(()=>query("select atualizar_contato_driver($1,'123')",[idTel['tel-edit']]),/DDD/i)
+const resTel=(await query("select atualizar_contato_driver($1,'(85) 99999-1234') d",[idTel['tel-edit']]))[0].d
+assert.equal(resTel.telefone_novo,'85999991234')
+assert.equal(resTel.dados_origem.CelularManual,'85999991234')
+assert.equal(resTel.dados_origem.Celular,'85988887777','Mantém o número original da base')
+
+// Colaborador NÃO pode editar caso alheio
+await assert.rejects(()=>query("select atualizar_contato_driver($1,'85911112222')",[idTel['tel-alheio']]),/permissão/i)
+
+// Supervisor pode editar qualquer caso
+await as(supervisor)
+const resSup=(await query("select atualizar_contato_driver($1,'+55 85 95555-4444') d",[idTel['tel-alheio']]))[0].d
+assert.equal(resSup.telefone_novo,'85955554444')
+
+// Quarentena 2A por "Número inválido" é destravada ao alterar telefone manualmente
+await as(colabLife)
+await query("select registrar_contato($1,'WhatsApp','Número inválido','Tel errado','concluir',null,'encerrado',null)",[idTel['tel-quarentena']])
+await db.exec('reset role')
+assert.ok((await query('select reabertura_bloqueada_ate from public.casos where id=$1',[idTel['tel-quarentena']]))[0].reabertura_bloqueada_ate)
+await as(supervisor)
+const resUnlock=(await query("select atualizar_contato_driver($1,'85944443333') d",[idTel['tel-quarentena']]))[0].d
+assert.equal(resUnlock.reabertura_bloqueada_ate,null,'Alterar telefone libera quarentena de Número inválido')
+
+// Nova sincronização do Power BI com o telefone velho NÃO sobrescreve CelularManual
+await db.exec('reset role')
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W52',JSON.stringify([
+  mkTel('2026-W52','tel-edit','85988887777'),
+])])
+const aposSync=(await query("select dados_origem from public.casos where id=$1",[idTel['tel-edit']]))[0].dados_origem
+assert.equal(aposSync.CelularManual,'85999991234','CelularManual sobrevive à importação semanal')
+assert.equal((await query("select count(*)::int n from public.eventos_caso where caso_id=$1 and tipo='telefone_atualizado'",[idTel['tel-edit']]))[0].n,1)
+
+// Restaurar para o número da base limpa CelularManual
+await as(colabLife)
+const resRest=(await query("select atualizar_contato_driver($1,'') d",[idTel['tel-edit']]))[0].d
+assert.equal(resRest.telefone_novo,null)
+assert.equal(resRest.dados_origem.CelularManual,undefined)
+assert.equal(resRest.dados_origem.Celular,'85988887777')
+
+console.log('PASS: Edição auditada de contato do driver (todos os cargos autorizados, proteção contra sobrescrita no Power BI, destravamento de quarentena 2A e restauração da base).')
 await db.close()

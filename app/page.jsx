@@ -37,6 +37,7 @@ const rotuloEvento = {
   movido_etapa: 'Mudança de etapa',
   atribuido: 'Atribuído',
   devolvido_limbo: 'Devolvido para Sem responsável',
+  telefone_atualizado: 'Contato atualizado',
 }
 const colunasKanban = { ...Object.fromEntries(Object.entries(etapas).slice(0, 3)), monitoramento: 'Monitoramento' }
 function dataHoraCurta(v) {
@@ -64,6 +65,18 @@ function Badge({valor}) {
 }
 function dataBR(valor) {
   return valor ? valor.split('-').reverse().join('/') : '—'
+}
+function normalizarTelefoneBR(valor) {
+  const dig = String(valor || '').replace(/[^0-9]/g, '').replace(/^0+/, '')
+  if (/^55[0-9]{10,11}$/.test(dig)) return dig.slice(2)
+  if (/^[0-9]{10,11}$/.test(dig)) return dig
+  return ''
+}
+function formatarTelefoneBR(valor) {
+  const dig = normalizarTelefoneBR(valor)
+  if (!dig) return String(valor || '').trim()
+  if (dig.length === 11) return `(${dig.slice(0,2)}) ${dig.slice(2,7)}-${dig.slice(7)}`
+  return `(${dig.slice(0,2)}) ${dig.slice(2,6)}-${dig.slice(6)}`
 }
 
 async function lerHistorico(consulta) {
@@ -459,6 +472,29 @@ function CRM({usuario,conta}) {
     } catch(e) {setErro(traduzirErro(e))}
     finally {setOcupado(false)}
   }
+  async function atualizarContatoDriver(caso, novoTelefone) {
+    if (ocupado) return false
+    setOcupado(true);setErro('');setAviso('')
+    try {
+      const {data,error}=await db.rpc('atualizar_contato_driver',{p_id:caso.id,p_telefone:novoTelefone})
+      if (error) throw error
+      const novaOrigem=data?.dados_origem || caso.dados_origem || {}
+      const hist=await carregarHistoricoCaso(caso.id)
+      setDetalhe(atual=>atual?.caso.id===caso.id
+        ? {
+            ...atual,
+            caso:{...atual.caso,dados_origem:novaOrigem},
+            eventos:hist.eventos,
+            reaberturaBloqueadaAte:data?.reabertura_bloqueada_ate ?? null,
+          }
+        : atual)
+      setAviso(data?.telefone_novo?'Contato do entregador atualizado.':'Contato restaurado para o número da base.')
+      return true
+    } catch(e) {
+      setErro(traduzirErro(e))
+      return false
+    } finally {setOcupado(false)}
+  }
   async function salvar(funcao, parametros, mensagem) {
     if (ocupado) return
     setOcupado(true);setErro('');setAviso('')
@@ -767,7 +803,7 @@ function CRM({usuario,conta}) {
               {detalhe.carregando ? <p role="status">Carregando dados e histórico…</p> :
                 <><p role="alert">{detalhe.erro}</p><button onClick={()=>abrir(detalhe.caso)}>Tentar novamente</button></>}
             </section>
-          : <Detalhe {...detalhe} ocupado={ocupado} supervisor={supervisor} equipe={equipe} salvar={salvar} alternarDestaque={alternarDestaque} abrirOutro={abrir} enviarCasoAtivo={enviarCasoAtivo} pegarCasoAtivo={pegarCasoAtivo}
+          : <Detalhe {...detalhe} ocupado={ocupado} supervisor={supervisor} equipe={equipe} salvar={salvar} alternarDestaque={alternarDestaque} atualizarContato={atualizarContatoDriver} abrirOutro={abrir} enviarCasoAtivo={enviarCasoAtivo} pegarCasoAtivo={pegarCasoAtivo}
               podeEditar={podeAtender && (detalhe.caso.responsavel_id===usuario || escopo==='todos' || (escopo==='equipe' && membrosEquipeIds.includes(detalhe.caso.responsavel_id)))}/>}
       </PainelCaso>}
     </>}
@@ -872,16 +908,22 @@ function Paginacao({coluna,mudar}) {
   </div>
 }
 
-function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,vistoEm,ultimoContatoEm,ultimoContatoPorNome,ultimoContatoResultado,ultimoAcessoEm,ultimoAcessoPorNome,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
+function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,vistoEm,ultimoContatoEm,ultimoContatoPorNome,ultimoContatoResultado,ultimoAcessoEm,ultimoAcessoPorNome,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,atualizarContato,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
   const [acao,setAcao]=useState('manter')
   const [copiaNumero,setCopiaNumero]=useState('')
+  const [editandoTel,setEditandoTel]=useState(false)
+  const [novoTel,setNovoTel]=useState('')
   const ultima=evolucao[0]
   const tendencia=tendenciaSemanal(evolucao)
   const destacado=emDestaque(caso)
   const ind=ultima?.indicadores
   const origem=caso.dados_origem || {}
-  const bruto=String(ind?.dados_origem?.Celular || origem.Celular || '').replace(/[^0-9]/g,'').replace(/^0+/,'')
-  const telefone=/^[0-9]{10,11}$/.test(bruto)?'55'+bruto:/^55[0-9]{10,11}$/.test(bruto)?bruto:''
+  const celManual=origem.CelularManual || ''
+  const celBase=ind?.dados_origem?.Celular || origem.Celular || ''
+  const celEfetivo=celManual || celBase
+  const telLocal=normalizarTelefoneBR(celEfetivo)
+  const telefone=telLocal?'55'+telLocal:''
+  const celBaseFmt=celBase?formatarTelefoneBR(celBase):''
   const recente=normalize(ind?.motivo || caso.motivo)
   const pergunta=recente.includes('inativ')?'O que impediu você de operar e quando conseguiria voltar?':
     recente.includes('queda')?'O que mudou na sua disponibilidade ou na região onde você opera?':'O que ajudaria você a retomar ou manter a operação?'
@@ -892,6 +934,12 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
     }catch{
       setCopiaNumero('Copie manualmente: +'+telefone)
     }
+  }
+  async function salvarTelefone(e){
+    e.preventDefault()
+    if(!atualizarContato)return
+    const ok=await atualizarContato(caso,novoTel)
+    if(ok)setEditandoTel(false)
   }
   return <section className="panel">
     <div className="caso-diagnostico">
@@ -938,6 +986,37 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
         ['Último contato',ultimoContatoEm?dataHoraCurta(ultimoContatoEm)+(ultimoContatoPorNome?' · '+ultimoContatoPorNome:'')+(ultimoContatoResultado?' · '+ultimoContatoResultado:''):'Nenhum contato registrado'],
         ['Última abertura do chat',ultimaAberturaEfetiva({ultimo_acesso_em:ultimoAcessoEm,ultimo_contato_em:ultimoContatoEm,visto_em:vistoEm})?dataHoraCurta(ultimaAberturaEfetiva({ultimo_acesso_em:ultimoAcessoEm,ultimo_contato_em:ultimoContatoEm,visto_em:vistoEm}))+(ultimoAcessoPorNome?' · '+ultimoAcessoPorNome:''):'Nunca aberto'],
       ].map(([rotulo,valor])=><div key={rotulo}><dt>{rotulo}</dt><dd>{valor || '—'}</dd></div>)}
+      <div className="driver-contato-item">
+        <dt>Telefone / Contato</dt>
+        <dd>
+          {!editandoTel ? (
+            <div className="driver-contato-view">
+              <div>
+                <b>{celEfetivo ? formatarTelefoneBR(celEfetivo) : 'Sem telefone cadastrado'}</b>
+                {celManual && (
+                  <small className="block texto-suave">
+                    Editado manualmente{origem.CelularManualPorNome ? ' por ' + origem.CelularManualPorNome : ''}{celBaseFmt && normalizarTelefoneBR(celBase) !== normalizarTelefoneBR(celManual) ? ' · base: ' + celBaseFmt : ''}
+                  </small>
+                )}
+              </div>
+              {podeEditar && atualizarContato && (
+                <button type="button" className="btn-contato-editar" disabled={ocupado} onClick={()=>{setNovoTel(celEfetivo?formatarTelefoneBR(celEfetivo):'');setEditandoTel(true)}}>
+                  {celEfetivo ? 'Alterar' : 'Adicionar'}
+                </button>
+              )}
+            </div>
+          ) : (
+            <form className="driver-contato-form" onSubmit={salvarTelefone}>
+              <input type="tel" value={novoTel} onChange={e=>setNovoTel(e.target.value)} placeholder="(85) 99999-9999" aria-label="Novo telefone com DDD" maxLength={24} autoFocus required/>
+              <div className="toolbar">
+                <button type="submit" className="primary" disabled={ocupado}>Salvar</button>
+                {celManual && celBase && <button type="button" disabled={ocupado} onClick={async()=>{const ok=await atualizarContato(caso,'');if(ok)setEditandoTel(false)}}>Usar da base</button>}
+                <button type="button" disabled={ocupado} onClick={()=>setEditandoTel(false)}>Cancelar</button>
+              </div>
+            </form>
+          )}
+        </dd>
+      </div>
     </dl>
     {caso.aberto && <article><h3>Pergunta sugerida para o atendimento</h3><p>{pergunta}</p>
       {contatos[0] && <p>Último contato · {contatos[0].resultado}</p>}
