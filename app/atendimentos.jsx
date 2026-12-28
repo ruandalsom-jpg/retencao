@@ -59,6 +59,12 @@ const numero = valor => Number(valor || 0).toLocaleString('pt-BR', { maximumFrac
 const inteiro = valor => Number(valor || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 })
 const dataBR = valor => valor?.split('-').reverse().join('/') || '—'
 const pct = (parte, total) => total > 0 ? Math.round((Number(parte || 0) / Number(total)) * 100) : 0
+const pctExibicao = (parte, total) => {
+  if (!(total > 0)) return '0%'
+  const val = (Number(parte || 0) / Number(total)) * 100
+  if (val > 0 && val < 1) return val.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'
+  return Math.round(val) + '%'
+}
 const dataHoraBR = valor => valor ? new Date(valor).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '—'
 
 const rotuloTipoEvolucao = {
@@ -741,7 +747,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
           <small>{comp?.disponivel ? `Voltaram · ${semanaCurta(comp.semana_anterior)} → ${semanaCurta(comp.semana_atual)}${comp.parcial ? ' (Parcial)' : ''}` : 'Voltaram (contato válido)'}</small>
           <strong>{comp?.disponivel ? inteiro(comp.voltaram_atendidos) : '—'}</strong>
           {comp?.disponivel && <div className="exec-kpi-rodape">
-            <small className="exec-kpi-sub">de {inteiro(comp.voltaram_a_rodar)} na base · até {diaAntesSemanaBR(comp.semana_atual)}</small>
+            <small className="exec-kpi-sub">de {inteiro(comp.voltaram_a_rodar)} na base{Number(comp.voltaram_a_rodar) > 0 ? ` (${pct(comp.voltaram_atendidos, comp.voltaram_a_rodar)}%)` : ''} · até {diaAntesSemanaBR(comp.semana_atual)}</small>
           </div>}
         </div>
         <div className="exec-kpi">
@@ -785,10 +791,13 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
                   const ativo = abrirProva && tipoEvolucao === l.tipo
                   return <div key={l.tipo} className={'exec-barra-linha clicavel' + (ativo ? ' ativa' : '')}
                     onClick={() => abrirTipoProva(l.tipo)}
+                    title={l.tipo === 'voltaram_validos' && Number(comp.voltaram_a_rodar) > 0
+                      ? `${inteiro(l.valor)} de ${inteiro(comp.voltaram_a_rodar)} que voltaram (${pct(l.valor, comp.voltaram_a_rodar)}%)`
+                      : `${inteiro(l.valor)} de ${inteiro(comp.comparados)} comparados (${pctExibicao(l.valor, comp.comparados)})`}
                     role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirTipoProva(l.tipo) } }}>
                     <span className="exec-barra-rotulo">{l.rotulo}</span>
                     <div className="exec-barra-trilha"><div className={'exec-barra-fill ' + l.cor} style={{ width: largura + '%' }} /></div>
-                    <span className="exec-barra-valor">{inteiro(l.valor)} · {pct(l.valor, Math.max(1, comp.comparados))}%</span>
+                    <span className="exec-barra-valor">{inteiro(l.valor)} · {pctExibicao(l.valor, Math.max(1, comp.comparados))}</span>
                   </div>
                 })}
               </div>
