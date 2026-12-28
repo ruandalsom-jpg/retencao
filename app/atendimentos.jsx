@@ -444,7 +444,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
           <h3>Motivos relatados ({inteiro(totalMotivos)} entregadores únicos)</h3>
           {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true" /> Limpar: {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
         </div>
-        <p className="exec-nota espaco-abaixo-12">Um entregador pode citar mais de um motivo na mesma semana — as barras não somam 100%. Clique para ver os chamados.</p>
+        <p className="exec-nota espaco-abaixo-12">Quem informou motivo real na semana sai de Sem retorno / não atendeu (ainda pode aparecer em mais de um motivo real). Clique para ver os chamados.</p>
         {topicos.length ? <div className="exec-barras exec-barras-motivos">
           {topicos.map(t => {
             const isVermelho = t.topico === 'Sem retorno / não atendeu'
@@ -790,7 +790,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
           {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true" /> Limpar: {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
         </div>
         <p className="exec-nota espaco-abaixo-12">
-          Um entregador pode citar mais de um motivo na mesma semana.{equipeId && !autor ? ' Com filtro de Equipe sem colaborador selecionado, este bloco mostra toda a carteira visível.' : ''}
+          Quem informou motivo real na semana sai de Sem retorno / não atendeu (ainda pode aparecer em mais de um motivo real).{equipeId && !autor ? ' Com filtro de Equipe sem colaborador selecionado, este bloco mostra toda a carteira visível.' : ''}
         </p>
         {topicos.length ? <div className="exec-barras exec-barras-motivos">
           {topicos.map(t => {

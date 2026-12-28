@@ -892,4 +892,41 @@ assert.deepEqual(
 )
 
 console.log('PASS: Fase A+B Dashboards auditáveis (causalidade estrita, régua material sem ruído/blindagem, prova nominal, filtro Equipe, pendências e evolução pessoal).')
+
+// Suíte #25: Opção B — motivo real na mesma semana remove o entregador de "Sem retorno / não atendeu"
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003600_motivos_prioriza_real.sql',repo),'utf8'))
+
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W51',JSON.stringify([
+  mkDash('2026-W51','mot-misto','Alta','Queda critica','0','0'),
+  mkDash('2026-W51','mot-so-sem','Alta','Queda critica','0','0'),
+])])
+const idMot=Object.fromEntries((await query("select id,entregador_id from public.casos where entregador_id like 'mot-%'")).map(r=>[r.entregador_id,r.id]))
+await query("update public.casos set praca='RECIFE_MOT' where entregador_id like 'mot-%'")
+
+await as(supervisor)
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([
+  {id:idMot['mot-misto'],responsavel_id:null},
+  {id:idMot['mot-so-sem'],responsavel_id:null},
+]),colabLife,'Lote Motivos'])
+
+await as(colabLife)
+await query("select registrar_contato($1,'WhatsApp','Sem resposta','Nao atendeu seg','manter',null,'em_contato',null)",[idMot['mot-misto']])
+await query("select registrar_contato($1,'WhatsApp','Respondeu','Moto quebrou qua','manter',null,'em_contato','Problema no veículo')",[idMot['mot-misto']])
+await query("select registrar_contato($1,'WhatsApp','Sem resposta','Nao atendeu seg','manter',null,'em_contato',null)",[idMot['mot-so-sem']])
+await query("select registrar_contato($1,'WhatsApp','Sem resposta','Nao atendeu ter','manter',null,'em_contato',null)",[idMot['mot-so-sem']])
+
+await db.exec('reset role')
+await query("update public.contatos set criado_em='2026-12-22 10:00:00-03'::timestamptz where caso_id in ($1,$2)",[idMot['mot-misto'],idMot['mot-so-sem']])
+
+await as(supervisor)
+const insMot=(await query("select resumo_semanal_insights('2026-12-21'::date, null, 'RECIFE_MOT', null) d"))[0].d
+const mapTop=Object.fromEntries(insMot.topicos.map(t=>[t.topico,t.total]))
+assert.equal(insMot.resumo.topicos_entregadores_unicos,2)
+assert.equal(mapTop['Problema no veículo'],1,'mot-misto permanece no motivo real')
+assert.equal(mapTop['Sem retorno / não atendeu'],1,'mot-misto sai de Sem retorno; apenas mot-so-sem permanece')
+assert.equal(insMot.resumo.total_contatos,4,'Contagem de tentativas não é alterada pela Opção B')
+assert.equal(insMot.resultados['Sem resposta'],3,'Resultado de tentativas mantém as 3 Sem resposta')
+
+console.log('PASS: Opção B Motivos relatados (entregador com motivo real sai de Sem retorno / não atendeu sem alterar tentativas).')
 await db.close()
