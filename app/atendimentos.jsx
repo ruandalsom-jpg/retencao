@@ -11,16 +11,47 @@ function segundaFeira(data) {
   return dia.toISOString().slice(0, 10)
 }
 
+function rotuloSemanaIso(segundaStr) {
+  const dia = new Date(segundaStr + 'T12:00:00Z')
+  dia.setUTCDate(dia.getUTCDate() + 3)
+  const ano = dia.getUTCFullYear()
+  const semana = Math.ceil(((dia - Date.UTC(ano, 0, 1, 12)) / 86400000 + 1) / 7)
+  return ano + '-W' + String(semana).padStart(2, '0')
+}
+
+function periodoSemanaBR(segundaStr) {
+  if (!segundaStr) return ''
+  const ini = new Date(segundaStr + 'T12:00:00Z')
+  const fim = new Date(ini)
+  fim.setUTCDate(fim.getUTCDate() + 6)
+  const fmt = d => String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0')
+  return `${fmt(ini)} a ${fmt(fim)}`
+}
+
+function semanaIsoAnterior(segundaStr) {
+  if (!segundaStr) return ''
+  const dia = new Date(segundaStr + 'T12:00:00Z')
+  dia.setUTCDate(dia.getUTCDate() - 7)
+  return rotuloSemanaIso(dia.toISOString().slice(0, 10))
+}
+
+function diaAntesSemanaBR(iso) {
+  const m = /^(\d{4})-W(\d{2})$/.exec(String(iso || ''))
+  if (!m) return ''
+  const jan4 = new Date(Date.UTC(Number(m[1]), 0, 4, 12))
+  const seg1 = new Date(jan4)
+  seg1.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7))
+  seg1.setUTCDate(seg1.getUTCDate() + (Number(m[2]) - 1) * 7 - 1)
+  return String(seg1.getUTCDate()).padStart(2, '0') + '/' + String(seg1.getUTCMonth() + 1).padStart(2, '0')
+}
+
 function semanasDisponiveis() {
   const atual = new Date(segundaFeira(hoje()) + 'T12:00:00Z')
   return Array.from({ length: 156 }, (_, indice) => {
     const dia = new Date(atual)
     dia.setUTCDate(dia.getUTCDate() - indice * 7)
     const segunda = dia.toISOString().slice(0, 10)
-    dia.setUTCDate(dia.getUTCDate() + 3)
-    const ano = dia.getUTCFullYear()
-    const semana = Math.ceil(((dia - Date.UTC(ano, 0, 1, 12)) / 86400000 + 1) / 7)
-    return { segunda, rotulo: ano + '-W' + String(semana).padStart(2, '0') }
+    return { segunda, rotulo: rotuloSemanaIso(segunda) }
   })
 }
 
@@ -326,7 +357,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
           <p className="admin-sub">Seus atendimentos, pendências, evolução causal e motivos relatados para acompanhar e copiar no relatório semanal.</p>
         </div>
         <div className="toolbar">
-          <span className="exec-semana-tag">{rotuloSemana}</span>
+          <span className="exec-semana-tag">{rotuloSemana} · {periodoSemanaBR(semana)}</span>
           <button type="button" className="primary" disabled={!r} onClick={copiarRelatorio}>
             {copiado ? <><Check size={14} strokeWidth={1.5} aria-hidden="true" /> Resumo copiado</> : <><Copy size={14} strokeWidth={1.5} aria-hidden="true" /> Copiar para relatório</>}
           </button>
@@ -334,32 +365,36 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
       </div>
       <div className="toolbar filtros-central">
         <label>Semana<select value={semana} onChange={e => setSemana(e.target.value)}>
-          {semanas.map(({ segunda, rotulo }) => <option key={segunda} value={segunda}>{rotulo}</option>)}
+          {semanas.map(({ segunda, rotulo }) => <option key={segunda} value={segunda}>{rotulo} ({periodoSemanaBR(segunda)})</option>)}
         </select></label>
       </div>
     </section>
 
     {insightsRes?.erro ? <p className="erro" role="alert">{insightsRes.erro}</p> : !dados ? <p role="status">Carregando seu resumo semanal…</p> : <>
+      <section className="panel exec-contexto" aria-label="Contexto das semanas">
+        <span><b>Atendimentos:</b> {periodoSemanaBR(semana)} <small>(fila da base {semanaCurta(semanaIsoAnterior(semana))})</small></span>
+        {ev?.disponivel && <span><b>Evolução medida:</b> {semanaCurta(ev.semana_anterior)} → {semanaCurta(ev.semana_atual)} <small>(contatos até {diaAntesSemanaBR(ev.semana_atual)})</small></span>}
+      </section>
       <div className="exec-kpis">
         <div className="exec-kpi">
           <small>Entregadores chamados</small>
           <strong>{inteiro(totalEntregadores)}</strong>
-          <Delta atual={totalEntregadores} anterior={r.retencao_anterior} />
+          <div className="exec-kpi-rodape"><Delta atual={totalEntregadores} anterior={r.retencao_anterior} /></div>
         </div>
         <div className="exec-kpi">
           <small>Contatos registrados</small>
           <strong>{inteiro(totalContatos)}</strong>
-          <small className="exec-kpi-sub">tentativas em {rotuloSemana}</small>
+          <div className="exec-kpi-rodape"><small className="exec-kpi-sub">tentativas em {rotuloSemana}</small></div>
         </div>
         <div className="exec-kpi">
           <small>Taxa de resposta</small>
           <strong>{totalEntregadores > 0 ? taxaResp + '%' : '—'}</strong>
-          <small className="exec-kpi-sub">{inteiro(r.responderam)} de {inteiro(totalEntregadores)} únicos</small>
+          <div className="exec-kpi-rodape"><small className="exec-kpi-sub">{inteiro(r.responderam)} de {inteiro(totalEntregadores)} únicos</small></div>
         </div>
         <div className="exec-kpi">
           <small>Dias ativos</small>
           <strong>{porDia.length ? `${diasAtivos}/7` : '—'}</strong>
-          <small className="exec-kpi-sub">com atendimentos</small>
+          <div className="exec-kpi-rodape"><small className="exec-kpi-sub">com atendimentos</small></div>
         </div>
       </div>
 
@@ -389,7 +424,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
 
       {ev?.disponivel && (
         <details className="panel detalhes-admin" open={abrirProva} onToggle={e => setAbrirProva(e.currentTarget.open)}>
-          <summary>Ver prova da sua evolução ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram · contato válido'})</summary>
+          <summary>Ver prova da sua evolução · {semanaCurta(ev.semana_anterior)} → {semanaCurta(ev.semana_atual)} · até {diaAntesSemanaBR(ev.semana_atual)} ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram · contato válido'})</summary>
           <div className="detalhes-admin-corpo">
             <div className="toolbar visualizacao exec-prova-abas">
               {['voltaram_validos', 'melhoraram'].map(t => (
@@ -632,7 +667,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
       <div className="exec-topo">
         <h2>Retenção de Frota{praca.trim() ? ' · ' + praca.trim() : ''}</h2>
         <div className="toolbar">
-          <span className="exec-semana-tag">{rotuloSemana}</span>
+          <span className="exec-semana-tag">{rotuloSemana} · {periodoSemanaBR(semana)}</span>
           <button type="button" className="btn-ocultar-colab" aria-expanded={editandoOcultos} onClick={() => setEditandoOcultos(v => !v)}>
             <EyeOff size={14} strokeWidth={1.5} aria-hidden="true" /> Ocultar colaboradores{ocultos.length > 0 ? ' (' + ocultos.length + ')' : ''}
           </button>
@@ -641,7 +676,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
 
       <div className="toolbar filtros-central">
         <label>Semana<select value={semana} onChange={e => setSemana(e.target.value)}>
-          {semanas.map(({ segunda, rotulo }) => <option key={segunda} value={segunda}>{rotulo}</option>)}
+          {semanas.map(({ segunda, rotulo }) => <option key={segunda} value={segunda}>{rotulo} ({periodoSemanaBR(segunda)})</option>)}
         </select></label>
         {equipesDisponiveis.length > 0 && (
           <label>Equipe<select value={equipeId} onChange={e => { setEquipeId(e.target.value); setAutor('') }}>
@@ -678,6 +713,14 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
     </section>
 
     {consulta?.erro ? <p className="erro" role="alert">{consulta.erro}</p> : !dados ? <p role="status">Carregando indicadores…</p> : <>
+      <section className="panel exec-contexto" aria-label="Contexto das semanas">
+        <span><b>Atendimentos:</b> {periodoSemanaBR(semana)} <small>(fila da base {semanaCurta(semanaIsoAnterior(semana))})</small></span>
+        {comp?.disponivel && <>
+          <span><b>Evolução medida:</b> {semanaCurta(comp.semana_anterior)} → {semanaCurta(comp.semana_atual)}{comp.parcial ? ' (Parcial)' : ''}</span>
+          <span><b>Crédito de retorno:</b> contatos até {diaAntesSemanaBR(comp.semana_atual)} <small>(os de {semanaCurta(rotuloSemana)} entram após fechar {semanaCurta(rotuloSemana)})</small></span>
+          {rotuloSemana !== comp.semana_atual && <span className="exec-contexto-nota">Saídas da importação ficam na semana da foto ({semanaCurta(comp.semana_atual)}).</span>}
+        </>}
+      </section>
       {/* 1) 4 KPIs enxutos de leitura em 10s */}
       <div className="exec-kpis">
         <div className="exec-kpi">
@@ -695,10 +738,10 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
           </div>
         </div>
         <div className="exec-kpi">
-          <small>Voltaram (contato válido){comp?.parcial ? ' · Parcial' : ''}</small>
+          <small>{comp?.disponivel ? `Voltaram · ${semanaCurta(comp.semana_anterior)} → ${semanaCurta(comp.semana_atual)}${comp.parcial ? ' (Parcial)' : ''}` : 'Voltaram (contato válido)'}</small>
           <strong>{comp?.disponivel ? inteiro(comp.voltaram_atendidos) : '—'}</strong>
           {comp?.disponivel && <div className="exec-kpi-rodape">
-            <small className="exec-kpi-sub">de {inteiro(comp.voltaram_a_rodar)} na base · {inteiro(comp.elegiveis_credito)} elegíveis</small>
+            <small className="exec-kpi-sub">de {inteiro(comp.voltaram_a_rodar)} na base · até {diaAntesSemanaBR(comp.semana_atual)}</small>
           </div>}
         </div>
         <div className="exec-kpi">
@@ -759,7 +802,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
 
       {comp?.disponivel && (
         <details className="panel detalhes-admin" open={abrirProva} onToggle={e => setAbrirProva(e.currentTarget.open)}>
-          <summary>Prova da evolução da base ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram · contato válido'})</summary>
+          <summary>Prova da evolução da base · {semanaCurta(comp.semana_anterior)} → {semanaCurta(comp.semana_atual)} · contatos até {diaAntesSemanaBR(comp.semana_atual)} ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram · contato válido'})</summary>
           <div className="detalhes-admin-corpo">
             <div className="toolbar visualizacao exec-prova-abas">
               {evolucaoLinhas.map(l => (
@@ -775,7 +818,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
 
       {dados.saidas_automaticas && (Number(dados.saidas_automaticas.saiu_monitoramento) > 0 || Number(dados.saidas_automaticas.inativo_longo) > 0 || Number(dados.saidas_automaticas.saiu_base) > 0) && (
         <section className="panel saidas-strip" aria-label="Saídas automáticas da semana">
-          <small className="mix-label">Saídas automáticas ({rotuloSemana}):</small>
+          <small className="mix-label">Saídas automáticas (foto {rotuloSemana}):</small>
           <button type="button" className="mix-chip" onClick={() => abrirLog?.('saiu_monitoramento')}>Monitoramento (1 sem.) · <b>{inteiro(dados.saidas_automaticas.saiu_monitoramento)}</b></button>
           <button type="button" className="mix-chip" onClick={() => abrirLog?.('inativo_longo')}>Inativo longo (9+ sem.) · <b>{inteiro(dados.saidas_automaticas.inativo_longo)}</b></button>
           <button type="button" className="mix-chip" onClick={() => abrirLog?.('saiu_base')}>Saiu da base · <b>{inteiro(dados.saidas_automaticas.saiu_base)}</b></button>
