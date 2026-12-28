@@ -334,11 +334,11 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso }) {
 
   const totalContatos = Number(r?.retencao_contatos ?? r?.total_contatos ?? 0)
   const totalEntregadores = Number(r?.retencao_entregadores ?? r?.total_chamados ?? 0)
-  const taxaResp = r ? pct(r.responderam, totalContatos) : 0
+  const taxaResp = r ? pct(r.responderam, totalEntregadores) : 0
   const diasAtivos = porDia.filter(d => Number(d.contatos || 0) > 0).length
   const maxDia = Math.max(1, ...porDia.map(d => Number(d.contatos || 0)))
   const maxTopico = Math.max(1, ...topicos.map(t => Number(t.total || 0)))
-  const totalMotivos = topicos.reduce((s, t) => s + Number(t.total || 0), 0)
+  const totalMotivos = Number(r?.topicos_entregadores_unicos ?? totalEntregadores)
 
   async function copiarRelatorio() {
     if (!r) return
@@ -355,7 +355,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso }) {
       ``,
       `• Entregadores chamados: *${inteiro(totalEntregadores)}* (${diff >= 0 ? '+' : ''}${inteiro(diff)} vs sem. passada)`,
       `• Contatos registrados: *${inteiro(totalContatos)}*`,
-      `• Taxa de resposta: *${totalContatos > 0 ? taxaResp + '%' : '—'}*`,
+      `• Taxa de resposta: *${totalEntregadores > 0 ? taxaResp + '%' : '—'}* (${inteiro(r.responderam)} de ${inteiro(totalEntregadores)} únicos)`,
       ...(linhasRes.length ? [``, `*Resultados:*`, ...linhasRes] : []),
       ...(linhasTop.length ? [``, `*Principais motivos relatados:*`, ...linhasTop] : []),
     ].join('\n')
@@ -402,8 +402,8 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso }) {
         </div>
         <div className="exec-kpi">
           <small>Taxa de resposta</small>
-          <strong>{totalContatos > 0 ? taxaResp + '%' : '—'}</strong>
-          <small className="texto-suave">{inteiro(r.responderam)} engajaram</small>
+          <strong>{totalEntregadores > 0 ? taxaResp + '%' : '—'}</strong>
+          <small className="texto-suave">{inteiro(r.responderam)} de {inteiro(totalEntregadores)} únicos</small>
         </div>
         <div className="exec-kpi">
           <small>Dias ativos</small>
@@ -443,9 +443,10 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso }) {
       {/* Motivos relatados */}
       <section className="panel exec-bloco">
         <div className="exec-topo-bloco">
-          <h3>Motivos relatados ({inteiro(totalMotivos)} entregadores)</h3>
+          <h3>Motivos relatados ({inteiro(totalMotivos)} entregadores únicos)</h3>
           {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> Limpar: {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
         </div>
+        <p className="exec-nota espaco-abaixo-12">Um entregador pode citar mais de um motivo na mesma semana — as barras não somam 100%.</p>
         {topicos.length ? <div className="exec-barras exec-barras-motivos">
           {topicos.map(t => {
             const isVermelho = t.topico === 'Sem retorno / não atendeu'
@@ -625,10 +626,13 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
   const consulta = useConsulta(db, 'painel_atendimentos', {
     p_semana: semana, p_autor: autor || null, p_praca: praca.trim() || null, p_prioridade: prioridade || null,
   }, versao)
-  const insightsRes = useConsulta(db, 'resumo_semanal_insights', { p_semana: semana, p_autor: autor || null }, versao)
+  const insightsRes = useConsulta(db, 'resumo_semanal_insights', {
+    p_semana: semana, p_autor: autor || null, p_praca: praca.trim() || null, p_prioridade: prioridade || null,
+  }, versao)
   const chamadosRes = useConsulta(db, 'chamados_da_semana', {
     p_semana: semana, p_autor: autor || null, p_origem: origemLista,
     p_topico: topicoFiltro || null, p_busca: buscaLista.trim() || null, p_pagina: paginaLista,
+    p_praca: praca.trim() || null, p_prioridade: prioridade || null,
   }, versao)
 
   const dados = consulta?.dados
@@ -674,7 +678,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
   const maxResultado = Math.max(1, ...resultadosOrdenados.map(([, q]) => Number(q)))
 
   const topicos = insights?.topicos || []
-  const totalMotivos = topicos.reduce((s, t) => s + Number(t.total || 0), 0)
+  const totalMotivos = Number(insights?.resumo?.topicos_entregadores_unicos ?? insights?.resumo?.retencao_entregadores ?? 0)
   const maxMotivo = Math.max(1, ...topicos.map(t => Number(t.total || 0)))
   const novosCadastrosQtd = insights?.resumo?.novos_entregadores ?? 0
 
@@ -735,19 +739,19 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
       {/* 1) 4 KPIs enxutos no topo */}
       <div className="exec-kpis">
         <div className="exec-kpi">
-          <small>Retenção</small>
+          <small>Entregadores únicos</small>
           <strong>{inteiro(resumo.atendidos)}</strong>
         </div>
         <div className="exec-kpi">
-          <small>Contatos</small>
+          <small>Tentativas de contato</small>
           <strong>{inteiro(totalTentativas)}</strong>
         </div>
         <div className="exec-kpi">
-          <small>Sem resposta</small>
+          <small>Sem resposta (tentativas)</small>
           <strong className="exec-num-vermelho">{totalTentativas > 0 ? pctSemResposta + '%' : '—'}</strong>
         </div>
         <div className="exec-kpi">
-          <small>Voltaram a rodar</small>
+          <small>Voltaram a rodar{comp?.parcial ? ' (Parcial)' : ''}</small>
           <strong>{comp?.disponivel ? inteiro(comp.voltaram_a_rodar) : '—'}</strong>
         </div>
       </div>
@@ -788,7 +792,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
                 })}
               </div>
               <p className="exec-nota">
-                Dos {inteiro(comp.voltaram_a_rodar)} que voltaram, {inteiro(comp.voltaram_atendidos)} tinham contato registrado.
+                Base comparada: {inteiro(comp.comparados)} entregadores únicos. Dos {inteiro(comp.voltaram_a_rodar)} que voltaram (&ge; 60s online ou &ge; 1 pedido), {inteiro(comp.voltaram_atendidos)} tinham contato nos 45 dias anteriores. Indicadores independentes — não somam 100%.
               </p>
             </> : <p className="sem-registro">Importe ao menos 2 semanas fechadas para visualizar a evolução da base.</p>}
           </div>
@@ -798,9 +802,10 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
       {/* 3) Motivos relatados (barras horizontais limpas, clicáveis) */}
       <section className="panel exec-bloco">
         <div className="exec-topo-bloco">
-          <h3>Motivos relatados ({inteiro(totalMotivos)} entregadores)</h3>
+          <h3>Motivos relatados ({inteiro(totalMotivos)} entregadores únicos)</h3>
           {topicoFiltro && <button type="button" onClick={() => setTopicoFiltro('')}><X size={14} strokeWidth={1.5} aria-hidden="true"/> Limpar: {nomeCurtoTopico[topicoFiltro] || topicoFiltro}</button>}
         </div>
+        <p className="exec-nota espaco-abaixo-12">Um entregador pode citar mais de um motivo na mesma semana.</p>
         {topicos.length ? <div className="exec-barras exec-barras-motivos">
           {topicos.map(t => {
             const isVermelho = t.topico === 'Sem retorno / não atendeu'
@@ -894,7 +899,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
       </details>
 
       <details className="panel detalhes-admin">
-        <summary>Ver casos que precisam de ação agora ({inteiro(dados.fila?.length || 0)})</summary>
+        <summary>Ver casos que precisam de ação agora ({dados.fila_total > (dados.fila?.length || 0) ? `mostrando ${inteiro(dados.fila?.length || 0)} de ${inteiro(dados.fila_total)}` : inteiro(dados.fila_total ?? dados.fila?.length ?? 0)})</summary>
         <div className="detalhes-admin-corpo">
           {dados.fila?.length ? <Fila casos={dados.fila} abrir={abrir} equipe/> : <p>Nenhum caso pendente no recorte.</p>}
         </div>

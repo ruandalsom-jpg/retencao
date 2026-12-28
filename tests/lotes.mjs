@@ -530,4 +530,149 @@ await assert.rejects(query("select alternar_destaque_novo_entregador($1,true)",[
 await assert.rejects(query("select * from evolucao_novo_entregador('new-driver-1')"),/aprovados/)
 await assert.rejects(query("select * from status_producao_novos_entregadores($1::text[])",[['new-driver-1']]),/aprovados/)
 console.log('PASS: auditoria P0/P1 (zero PGRST203, JSON chamados_da_semana, demandas_admin, fila por p_autor, isolamento equipe, proteção admin_geral, limpeza de líder, remoção de lote e bloqueio de inativos em novos_entregadores).')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003300_ciclo_vida_casos_v1.sql',repo),'utf8'))
+
+// 1. Sem overloads PGRST203 em resumo_semanal_insights e chamados_da_semana
+const nIns=(await query("select count(*)::int n from pg_proc where proname='resumo_semanal_insights' and pronamespace='public'::regnamespace"))[0].n
+const nCha=(await query("select count(*)::int n from pg_proc where proname='chamados_da_semana' and pronamespace='public'::regnamespace"))[0].n
+assert.equal(nIns,1,'Esperada apenas 1 assinatura de resumo_semanal_insights')
+assert.equal(nCha,1,'Esperada apenas 1 assinatura de chamados_da_semana')
+
+const colabLife='00000000-0000-4000-8000-000000000095'
+await db.exec(`insert into auth.users values('${colabLife}'); insert into public.colaboradores(id,nome,papel) values('${colabLife}','Operador Vida','colaborador');`)
+
+const mkLinha=(semana,uuid,prio,sinal,horas='10',pedidos='12',cel='11999990001',status='')=>{
+  const colunas=Array(26).fill('')
+  colunas[0]=semana; colunas[1]=uuid; colunas[2]='SAO PAULO'; colunas[3]='Centro'
+  colunas[4]=sinal; colunas[5]=prio; colunas[6]=horas; colunas[9]=cel; colunas[10]=pedidos
+  return {semana,entregador_id:uuid,nome_entregador:'Driver '+uuid,praca:'SAO PAULO',colunas,...(status?{status_semana:status}:{})}
+}
+
+// 2. Cria base W50 e W51 fechadas + testa Monitoramento puro (1A) vs Historico insuficiente vs Em recuperacao
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W50',JSON.stringify([
+  mkLinha('2026-W50','drv-mon-puro','Alta','Inatividade recente','0','0'),
+  mkLinha('2026-W50','drv-mon-hist','Alta','Inatividade recente','0','0'),
+  mkLinha('2026-W50','drv-mon-rec','Alta','Inatividade recente','0','0'),
+  mkLinha('2026-W50','drv-reabre','Alta','Inatividade recente','0','0'),
+  mkLinha('2026-W50','drv-recusa','Reativacao','Inatividade prolongada','0','0'),
+  mkLinha('2026-W50','drv-tel','Reativacao','Inatividade prolongada','0','0','11911112222'),
+  mkLinha('2026-W50','drv-zumbi','Reativacao','Inatividade prolongada','0','0'),
+])])
+// Atribui casos para colabLife testar crédito, encerramento manual, limbo, pegar_caso_aberto e log
+const idsLife=(await query("select id,entregador_id from public.casos where entregador_id like 'drv-%'"))
+const idByDrv=Object.fromEntries(idsLife.map(r=>[r.entregador_id,r.id]))
+await as(supervisor)
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([
+  {id:idByDrv['drv-mon-puro'],responsavel_id:null},
+  {id:idByDrv['drv-reabre'],responsavel_id:null},
+  {id:idByDrv['drv-recusa'],responsavel_id:null},
+  {id:idByDrv['drv-tel'],responsavel_id:null},
+]),colabLife,'Lote Ciclo de Vida'])
+await as(colabLife)
+// Registra 2 contatos com tópicos diferentes no drv-mon-puro (testa dedup de topicos e responderam único!)
+await query("select registrar_contato($1,'WhatsApp','Respondeu','Baixos ganhos','manter',null,'em_contato','Pouca demanda / baixos ganhos')",[idByDrv['drv-mon-puro']])
+await query("select registrar_contato($1,'WhatsApp','Respondeu','Problema na moto','manter',null,'em_contato','Problema no veículo')",[idByDrv['drv-mon-puro']])
+// Fecha drv-reabre (Sem resposta), drv-recusa (Recusou -> 60d), drv-tel (Número inválido -> 30d)
+await query("select registrar_contato($1,'WhatsApp','Sem resposta','Nao atendeu','concluir',null,'encerrado',null)",[idByDrv['drv-reabre']])
+await query("select registrar_contato($1,'WhatsApp','Recusou','Nao quer rodar','concluir',null,'encerrado',null)",[idByDrv['drv-recusa']])
+await query("select registrar_contato($1,'WhatsApp','Número inválido','Tel errado','concluir',null,'encerrado',null)",[idByDrv['drv-tel']])
+// Ao encerrar, responsavel_id vai para null (sai da carteira ativa e da RLS de ativos)
+assert.equal((await query('select count(*)::int n from public.casos where id=$1',[idByDrv['drv-recusa']]))[0].n,0,'Ex-dono não vê mais caso fechado na carteira ativa')
+await db.exec('reset role')
+const posFecho=(await query('select responsavel_id,aberto,ultimo_desfecho,reabertura_bloqueada_ate from public.casos where id=$1',[idByDrv['drv-recusa']]))[0]
+assert.equal(posFecho.responsavel_id,null)
+assert.equal(posFecho.aberto,false)
+assert.equal(posFecho.ultimo_desfecho,'encerrado_manual')
+assert.ok(posFecho.reabertura_bloqueada_ate)
+// Ex-responsável continua vendo no meu_log_de_casos e no historico_completo_entregador!
+await as(colabLife)
+const logEx=(await query('select meu_log_de_casos(0,null,null) d'))[0].d
+assert.ok(logEx.itens.some(i=>i.id===idByDrv['drv-reabre']))
+const histEx=(await query('select historico_completo_entregador($1) d',[idByDrv['drv-reabre']]))[0].d
+assert.ok(histEx.eventos.some(ev=>ev.tipo==='fechado_manual'))
+
+// 3. Semana PARCIAL (2026-W53) não cria caso, não fecha Monitoramento, não reabre
+await db.exec('reset role')
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W53',JSON.stringify([
+  mkLinha('2026-W53','drv-parcial-novo','Alta','Inatividade recente','0','0','11900009999','Parcial'),
+  mkLinha('2026-W53','drv-mon-puro','Monitoramento','Monitoramento','15','20','11999990001','Parcial'),
+  mkLinha('2026-W53','drv-reabre','Alta','Inatividade recente','0','0','11999990001','Parcial'),
+])])
+assert.equal((await query("select count(*)::int n from public.casos where entregador_id='drv-parcial-novo'"))[0].n,0,'Parcial não cria caso')
+assert.equal((await query('select aberto from public.casos where id=$1',[idByDrv['drv-mon-puro']]))[0].aberto,true,'Parcial não fecha Monitoramento')
+assert.equal((await query('select aberto from public.casos where id=$1',[idByDrv['drv-reabre']]))[0].aberto,false,'Parcial não reabre')
+
+// 4. Semana FECHADA W51 e W52:
+//    - drv-mon-puro fecha (saiu_monitoramento, responsavel_id=null)
+//    - drv-mon-hist (Historico insuficiente) e drv-mon-rec (Em recuperacao) FICAM ABERTOS (1A)
+//    - drv-reabre reabre no LIMBO (responsavel_id=null, atribuido_em=null) + log reaberto_risco
+//    - drv-recusa permanece bloqueado (60d); drv-tel desbloqueia quando celular muda!
+//    - drv-zumbi ausente em W51 e W52 é arquivado (saiu_base)!
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W51',JSON.stringify([
+  mkLinha('2026-W51','drv-mon-puro','Monitoramento','Monitoramento','12','15'),
+  mkLinha('2026-W51','drv-mon-hist','Monitoramento','Historico insuficiente','8','9'),
+  mkLinha('2026-W51','drv-mon-rec','Monitoramento','Em recuperacao','6','7'),
+  mkLinha('2026-W51','drv-reabre','Alta','Inatividade recorrente','0','0'),
+  mkLinha('2026-W51','drv-recusa','Reativacao','Inatividade prolongada','0','0'),
+  mkLinha('2026-W51','drv-tel','Reativacao','Inatividade prolongada','0','0','11911112222'),
+])])
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W52',JSON.stringify([
+  mkLinha('2026-W52','drv-mon-hist','Monitoramento','Historico insuficiente','8','9'),
+  mkLinha('2026-W52','drv-mon-rec','Monitoramento','Em recuperacao','6','7'),
+  mkLinha('2026-W52','drv-reabre','Alta','Inatividade recorrente','0','0'),
+  mkLinha('2026-W52','drv-recusa','Reativacao','Inatividade prolongada','0','0'),
+  mkLinha('2026-W52','drv-tel','Reativacao','Inatividade prolongada','0','0','11988887777'),
+])])
+const chk=async drv=>(await query('select aberto,etapa,responsavel_id,atribuido_em,ultimo_desfecho from public.casos where id=$1',[idByDrv[drv]]))[0]
+assert.deepEqual(await chk('drv-mon-puro'),{aberto:false,etapa:'encerrado',responsavel_id:null,atribuido_em:null,ultimo_desfecho:'saiu_monitoramento'})
+assert.equal((await chk('drv-mon-hist')).aberto,true,'Historico insuficiente protegido (1A)')
+assert.equal((await chk('drv-mon-rec')).aberto,true,'Em recuperacao protegido (1A)')
+assert.deepEqual(await chk('drv-reabre'),{aberto:true,etapa:'novo',responsavel_id:null,atribuido_em:null,ultimo_desfecho:null})
+assert.equal((await chk('drv-recusa')).aberto,false,'Recusou respeita quarentena 60d (2A)')
+assert.equal((await chk('drv-tel')).aberto,true,'Número inválido desbloqueia quando Celular muda (2A)')
+assert.equal((await chk('drv-tel')).responsavel_id,null,'Desbloqueado volta pro limbo sem responsável')
+assert.deepEqual(await chk('drv-zumbi'),{aberto:false,etapa:'encerrado',responsavel_id:null,atribuido_em:null,ultimo_desfecho:'saiu_base'})
+
+// 5. Fix de pegar_caso_aberto: colabLife que já atendeu drv-reabre consegue puxar de volta do limbo!
+await as(colabLife)
+await query('select pegar_caso_aberto($1)',[idByDrv['drv-reabre']])
+await db.exec('reset role')
+assert.equal((await chk('drv-reabre')).responsavel_id,colabLife)
+await as(colabLife)
+
+// 6. Crédito desacoplado (3A) + dedup tópicos + responderam único + filtros p_praca/p_prioridade + fila_total
+const segAtual=(await query("select date_trunc('week',(now() at time zone 'America/Sao_Paulo')::date)::date::text d"))[0].d
+const insLife=(await query('select resumo_semanal_insights($1::date, null, $2, null) d',[segAtual,'SAO PAULO']))[0].d
+assert.equal(insLife.resumo.responderam,1,'1 entregador único respondeu (mesmo com 2 contatos)')
+const somaInfladaTopicos=insLife.topicos.reduce((s,t)=>s+Number(t.total||0),0)
+assert.equal(insLife.resumo.topicos_entregadores_unicos,insLife.resumo.retencao_entregadores,'topicos_entregadores_unicos conta entregadores distintos (4)')
+assert.ok(insLife.resumo.topicos_entregadores_unicos<somaInfladaTopicos,'Deduplica entregador com 2 tópicos diferentes ('+insLife.resumo.topicos_entregadores_unicos+' < '+somaInfladaTopicos+')')
+const insVazio=(await query('select resumo_semanal_insights($1::date, null, $2, null) d',[segAtual,'PRACA_INEXISTENTE']))[0].d
+assert.equal(insVazio.resumo.total_contatos,0,'resumo_semanal_insights respeita p_praca')
+await as(supervisor)
+const dashLife=(await query("select painel_atendimentos('2026-12-28'::date, null, 'SAO PAULO', null) d"))[0].d
+assert.equal(dashLife.comparativo_base.semana_atual,'2026-W52','Preferência pela última semana fechada (ignora W53 parcial)')
+assert.equal(dashLife.comparativo_base.parcial,false)
+assert.ok('fila_total' in dashLife)
+// drv-mon-puro voltou a rodar em W51 (após W50 zerado): contato antes do fim de W51 preserva crédito mesmo após sair com responsavel_id=null!
+await db.exec('reset role')
+await query("update public.contatos set criado_em='2026-12-16 14:00:00-03'::timestamptz where caso_id=$1",[idByDrv['drv-mon-puro']])
+await as(supervisor)
+const dashCred=(await query("select painel_atendimentos('2026-12-14'::date, $1, 'SAO PAULO', null) d",[colabLife]))[0].d
+assert.equal(dashCred.comparativo_base.voltaram_a_rodar,1,'Crédito preservado mesmo após drv-mon-puro sair para Monitoramento com responsavel_id=null')
+assert.equal(dashCred.equipe[0].voltaram_a_rodar,1,'Topo === card do colaborador')
+
+// 7. Semana retroativa corrige motivo junto com semana_entrada/prioridade
+await db.exec('reset role')
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W49',JSON.stringify([
+  mkLinha('2026-W49','drv-mon-hist','Media','Queda moderada','5','6'),
+])])
+const retro=(await query('select semana_entrada,prioridade,motivo from public.casos where id=$1',[idByDrv['drv-mon-hist']]))[0]
+assert.equal(retro.semana_entrada,'2026-W49')
+assert.equal(retro.prioridade,'Media')
+assert.equal(retro.motivo,'Queda moderada')
+
+console.log('PASS: Fase 1 ciclo de vida (Monitoramento 1A, semana Parcial bloqueada, quarentena 2A + unlock celular, limbo na reabertura, zumbi saiu_base, pegar_caso_aberto, meu_log_de_casos, eventos_caso, crédito 3A desacoplado e métricas únicas).')
 await db.close()

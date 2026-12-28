@@ -393,6 +393,12 @@ tbody tr:hover { background: var(--hover); }
 .input-flex-320 { flex: 1 1 320px; }
 .input-min-230 { min-width: 232px; }
 .input-max-240 { max-width: 240px; }
+.carteira-controles { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.badge-desfecho-recuperado_humano { background: var(--positivo-fundo); color: var(--positivo); border-color: transparent; }
+.badge-desfecho-saiu_monitoramento { background: var(--destaque-fundo); color: var(--destaque-texto); border-color: transparent; }
+.badge-desfecho-encerrado_manual { background: var(--elevado); color: var(--secundario); border-color: var(--borda); }
+.badge-desfecho-saiu_base { background: var(--alerta-fundo); color: var(--alerta); border-color: transparent; }
+.evento-meta { color: var(--secundario); margin-top: 4px; }
 .central-fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
 .lote-compositor { border-left: 2px solid var(--destaque); }
 .revisao-lote { border: 1px solid var(--destaque); }

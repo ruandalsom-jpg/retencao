@@ -19,6 +19,23 @@ const url = process.env.NEXT_PUBLIC_SUPABASE_URL
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 const db = url && key ? createClient(url, key) : null
 const etapas = { novo:'Novos casos', em_contato:'Em contato', aguardando:'Aguardando retorno', recuperado:'Recuperados', encerrado:'Encerrados' }
+const rotuloDesfecho = {
+  recuperado_humano: 'Recuperado (atendimento)',
+  encerrado_manual: 'Encerrado manualmente',
+  saiu_monitoramento: 'Monitoramento (1 sem.)',
+  saiu_base: 'Saiu da base (2 sem.)',
+}
+const rotuloEvento = {
+  fechado_manual: 'Encerrado manualmente',
+  recuperado_manual: 'Recuperado (atendimento)',
+  saiu_monitoramento: 'Saiu por Monitoramento (1 sem.)',
+  saiu_base: 'Arquivado (ausente 2 sem.)',
+  reaberto_risco: 'Reaberto para o limbo',
+  reaberto_manual: 'Reaberto manualmente',
+  movido_etapa: 'Mudança de etapa',
+  atribuido: 'Atribuído',
+  devolvido_limbo: 'Devolvido para Sem responsável',
+}
 const selecaoCampos = 'id,entregador_id,praca,semana_entrada,motivo,prioridade,responsavel_id,aberto,etapa,proximo_contato,nome_entregador:dados_origem->>NomeDriver,destaque:dados_origem->>Destaque'
 const emDestaque = item => item?.destaque === 'true' || item?.destaque === true || item?.dados_origem?.Destaque === true || item?.dados_origem?.Destaque === 'true'
 const limiteLista = 20
@@ -125,6 +142,12 @@ function CRM({usuario,conta}) {
   const [semanasEntrada,setSemanasEntrada]=useState(null)
   const [erroSemanas,setErroSemanas]=useState(false)
   const [visao,setVisao]=useState('lista')
+  const [modoCarteira,setModoCarteira]=useState('ativos')
+  const [logDados,setLogDados]=useState({total:0,pagina:0,limite:20,itens:[]})
+  const [logPagina,setLogPagina]=useState(0)
+  const [logDesfecho,setLogDesfecho]=useState('')
+  const [logCarregando,setLogCarregando]=useState(false)
+  const [logErro,setLogErro]=useState('')
   const [busca,setBusca]=useState('')
   const [prioridade,setPrioridade]=useState('')
   const [etapaFiltro,setEtapaFiltro]=useState('')
@@ -244,6 +267,7 @@ function CRM({usuario,conta}) {
   useEffect(()=>{
     if (!perfil) return
     if(['Distribuição','Organização','Novidades','Lotes','Perfil','Meu dia','Novos entregadores','Minha equipe','Equipes','Administração'].includes(aba) || (aba==='Dashboard' && !podeDashboardEquipe)){setCarregando(false);return}
+    if(aba==='Carteira' && modoCarteira==='log'){setCarregando(false);return}
     let ativo=true
     setCarregando(true)
     if (aba==='Acessos') {
@@ -256,7 +280,7 @@ function CRM({usuario,conta}) {
       })
       return ()=>{ativo=false}
     }
-    const chaves=aba==='Distribuição'?['lote']:aba==='Retornos'?['retornos']:aba==='Carteira'&&visao==='lista'?['lista']:Object.keys(etapas)
+    const chaves=aba==='Distribuição'?['lote']:aba==='Retornos'?['retornos']:aba==='Carteira'&&visao==='lista'?['lista']:aba==='Carteira'?etapasAbertas:Object.keys(etapas)
     Promise.all(chaves.map(async etapa=>{
       const pagina=paginas[etapa]||0
       const limite=aba==='Carteira' && visao==='kanban' ? limiteKanban : limiteLista
@@ -279,9 +303,13 @@ function CRM({usuario,conta}) {
           .limit(2,{referencedTable:'evolucao_semanal'})
       }
       if (aba==='Carteira' || aba==='Distribuição') {
+        if (aba==='Carteira' && modoCarteira==='ativos') consulta=consulta.eq('aberto',true)
         const trecho=busca.trim().replace(/[^\p{L}\p{N} ._-]/gu,'').trim()
         if (trecho) consulta=consulta.or('id.ilike.%'+trecho+'%,entregador_id.ilike.%'+trecho+'%,motivo.ilike.%'+trecho+'%,dados_origem->>NomeDriver.ilike.%'+trecho+'%')
-        if (prioridade) consulta=consulta.in('prioridade',prioridade==='Média'?['Media','Média']:prioridade==='Reativação'?['Reativacao','Reativação']:[prioridade])
+        if (prioridade) {
+          const vars=prioridade==='Média'?['Media','Média']:prioridade==='Reativação'?['Reativacao','Reativação']:[prioridade]
+          consulta=consulta.in(central.pronto?'prioridade_atual':'prioridade',vars)
+        }
         if (etapaFiltro) consulta=consulta.eq('etapa',etapaFiltro)
       }
       if (praca.trim()) consulta=consulta.ilike('praca','%'+praca.trim()+'%')
@@ -320,7 +348,24 @@ function CRM({usuario,conta}) {
       .catch(e=>{if(ativo)setErro(traduzirErro(e))})
       .finally(()=>{if(ativo)setCarregando(false)})
     return ()=>{ativo=false}
-  },[perfil,aba,paginas,semana,praca,filtro,versao,supervisor,escopo,recorteRetornos,visao,busca,prioridade,etapaFiltro,central.pronto,recorteLote,soNovos,soDestaque,usuario])
+  },[perfil,aba,paginas,semana,praca,filtro,versao,supervisor,escopo,recorteRetornos,visao,busca,prioridade,etapaFiltro,central.pronto,recorteLote,soNovos,soDestaque,usuario,modoCarteira])
+
+  useEffect(()=>{
+    if(!perfil || aba!=='Carteira' || modoCarteira!=='log')return
+    let ativo=true
+    setLogCarregando(true);setLogErro('')
+    db.rpc('meu_log_de_casos',{
+      p_pagina:logPagina,
+      p_busca:busca.trim()||null,
+      p_desfecho:logDesfecho||null,
+    }).then(({data,error})=>{
+      if(!ativo)return
+      if(error){setLogErro(traduzirErro(error,'Não foi possível carregar o log de casos.'));setLogDados({total:0,pagina:0,limite:20,itens:[]})}
+      else if(data)setLogDados(data)
+    }).catch(()=>{if(ativo)setLogErro('Não foi possível carregar o log de casos.')})
+      .finally(()=>{if(ativo)setLogCarregando(false)})
+    return()=>{ativo=false}
+  },[perfil,aba,modoCarteira,logPagina,busca,logDesfecho,versao])
 
   useEffect(()=>{
     if (!supervisor || aba!=='Dashboard') return
@@ -356,9 +401,9 @@ function CRM({usuario,conta}) {
   },[supervisor,aba,semana,praca,filtro,modoLinha,versao])
 
   const exibidas=colunas.filter(c=>c.aba===aba && c.visao===visao)
-  function recorte() { setPaginas({});setIds([]);setErro('');setAviso('');setDetalhe(null) }
-  function navegar(novaAba){setResponsavelGestao('');setAba(novaAba);setRecorteLote(null);setSoNovos(false);setSoDestaque(false);recorte()}
-  function abrirRecorte(selecao){setRecorteLote(selecao);setSoNovos(false);setSoDestaque(false);setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setVisao('lista');setAba('Carteira');recorte()}
+  function recorte() { setPaginas({});setLogPagina(0);setIds([]);setErro('');setAviso('');setDetalhe(null) }
+  function navegar(novaAba){setResponsavelGestao('');setAba(novaAba);setModoCarteira('ativos');setRecorteLote(null);setSoNovos(false);setSoDestaque(false);recorte()}
+  function abrirRecorte(selecao){setRecorteLote(selecao);setModoCarteira('ativos');setSoNovos(false);setSoDestaque(false);setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setVisao('lista');setAba('Carteira');recorte()}
   async function alternarDestaque(caso) {
     if (ocupado) return
     const proximo=!emDestaque(caso)
@@ -390,12 +435,19 @@ function CRM({usuario,conta}) {
   }
   async function carregarHistoricoCaso(casoId) {
     const {data,error}=await db.rpc('historico_completo_entregador',{p_caso_id:casoId})
-    if (!error && data) return {evolucao:data.evolucao||[],contatos:data.contatos||[],totalCiclos:data.total_ciclos||1}
+    if (!error && data) return {
+      evolucao:data.evolucao||[],
+      contatos:data.contatos||[],
+      eventos:data.eventos||[],
+      totalCiclos:data.total_ciclos||1,
+      ultimoDesfecho:data.ultimo_desfecho||null,
+      reaberturaBloqueadaAte:data.reabertura_bloqueada_ate||null,
+    }
     const [e,c]=await Promise.all([
       lerHistorico(()=>db.from('evolucao_semanal').select('semana,prioridade,indicadores').eq('caso_id',casoId).order('semana',{ascending:false})),
       lerHistorico(()=>db.from('contatos').select('id,canal,resultado,observacao,criado_em,retorno').eq('caso_id',casoId).order('id',{ascending:false})),
     ])
-    return {evolucao:e,contatos:c,totalCiclos:1}
+    return {evolucao:e,contatos:c,eventos:[],totalCiclos:1,ultimoDesfecho:null,reaberturaBloqueadaAte:null}
   }
   async function abrir(caso) {
     if (ocupado) return
@@ -407,18 +459,27 @@ function CRM({usuario,conta}) {
         db.from('casos').select('dados_origem').eq('id',caso.id).maybeSingle(),
         caso.aberto ? Promise.resolve({data:null,error:null}) : db.rpc('caso_aberto_do_entregador',{p_caso_id:caso.id}),
       ])
-      if (origem.error) throw origem.error
-      if (!origem.data) throw Error('O caso não está mais disponível para sua conta.')
+      if (origem.error && !hist.evolucao.length && !hist.contatos.length && !hist.eventos.length) throw origem.error
+      if (!origem.data && !hist.evolucao.length && !hist.contatos.length && !hist.eventos.length) throw Error('O caso não está mais disponível para sua conta.')
       if(central.pronto && caso.responsavel_id===usuario && !caso.visto_em){
         const {error}=await db.rpc('marcar_caso_visto',{p_id:caso.id})
         if(!error){reler(v=>v+1);central.atualizar()}
       }
       setDetalhe(atual=>atual?.caso.id===caso.id
-        ? {caso:{...caso,dados_origem:origem.data.dados_origem},evolucao:hist.evolucao,contatos:hist.contatos,totalCiclos:hist.totalCiclos,casoAtivo:ativoRes?.error?null:ativoRes?.data||null}
+        ? {
+            caso:{...caso,dados_origem:origem.data?.dados_origem||caso.dados_origem||{}},
+            evolucao:hist.evolucao,
+            contatos:hist.contatos,
+            eventos:hist.eventos,
+            totalCiclos:hist.totalCiclos,
+            ultimoDesfecho:hist.ultimoDesfecho,
+            reaberturaBloqueadaAte:hist.reaberturaBloqueadaAte,
+            casoAtivo:ativoRes?.error?null:ativoRes?.data||null,
+          }
         : atual)
     } catch(e) {
       setDetalhe(atual=>atual?.caso.id===caso.id
-        ? {caso,erro:e.message || 'Não foi possível carregar o caso.'}
+        ? {caso,erro:traduzirErro(e,'Não foi possível carregar o caso.')}
         : atual)
     } finally {setOcupado(false)}
   }
@@ -481,32 +542,46 @@ function CRM({usuario,conta}) {
       {aba!=='Acessos' && aba!=='Dashboard' && !centralAberta && <section className="panel toolbar filtros-central" aria-label="Filtros">
         {(aba==='Carteira'||aba==='Distribuição') && <>
           <label>Buscar caso, nome, UUID ou motivo<input value={busca} onChange={e=>{setBusca(e.target.value);recorte()}}/></label>
-          <label>Prioridade de entrada<select value={prioridade} onChange={e=>{setPrioridade(e.target.value);recorte()}}>
-            <option value="">Todas</option>{['Alta','Média','Reativação','Monitoramento'].map(p=><option key={p}>{p}</option>)}
-          </select></label>
-          <label>Etapa<select value={etapaFiltro} onChange={e=>{setEtapaFiltro(e.target.value);recorte()}}>
-            <option value="">Todas</option>{Object.entries(etapas).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}
-          </select></label>
+          {!(aba==='Carteira' && modoCarteira==='log') && <>
+            <label>Prioridade atual<select value={prioridade} onChange={e=>{setPrioridade(e.target.value);recorte()}}>
+              <option value="">Todas</option>{['Alta','Média','Reativação','Monitoramento'].map(p=><option key={p}>{p}</option>)}
+            </select></label>
+            <label>Etapa<select value={etapaFiltro} onChange={e=>{setEtapaFiltro(e.target.value);recorte()}}>
+              <option value="">Todas</option>{Object.entries(aba==='Carteira'?Object.fromEntries(Object.entries(etapas).slice(0,3)):etapas).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}
+            </select></label>
+          </>}
+          {aba==='Carteira' && modoCarteira==='log' && <label>Desfecho<select value={logDesfecho} onChange={e=>{setLogDesfecho(e.target.value);setLogPagina(0)}}>
+            <option value="">Todos</option>
+            {Object.entries(rotuloDesfecho).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}
+          </select></label>}
         </>}
-        <label>Semana de entrada<select value={semana} disabled={!semanasEntrada} onChange={e=>{setSemana(e.target.value);recorte()}}>
-          <option value="">{erroSemanas&&!semanasEntrada?'Semanas indisponíveis':semanasEntrada?'Todas':'Carregando semanas…'}</option>
-          {semana&&!semanasEntrada?.includes(semana)&&<option value={semana}>{semana}</option>}
-          {semanasEntrada?.map(item=><option key={item} value={item}>{item}</option>)}
-        </select></label>
-        <label>Praça<input value={praca} placeholder="Todas" onChange={e=>{setPraca(e.target.value);recorte()}}/></label>
+        {!(aba==='Carteira' && modoCarteira==='log') && <>
+          <label>Semana de entrada<select value={semana} disabled={!semanasEntrada} onChange={e=>{setSemana(e.target.value);recorte()}}>
+            <option value="">{erroSemanas&&!semanasEntrada?'Semanas indisponíveis':semanasEntrada?'Todas':'Carregando semanas…'}</option>
+            {semana&&!semanasEntrada?.includes(semana)&&<option value={semana}>{semana}</option>}
+            {semanasEntrada?.map(item=><option key={item} value={item}>{item}</option>)}
+          </select></label>
+          <label>Praça<input value={praca} placeholder="Todas" onChange={e=>{setPraca(e.target.value);recorte()}}/></label>
+        </>}
         {aba==='Retornos' && <label>Prazo<select value={recorteRetornos} onChange={e=>{setRecorteRetornos(e.target.value);recorte()}}>
           <option value="todos">Todos</option><option value="vencidos">Vencidos</option><option value="hoje">Hoje</option><option value="futuros">Futuros</option>
         </select></label>}
-        {supervisor && <label>Responsável<select value={filtro} onChange={e=>{const val=e.target.value;setFiltro(val);if(val && val!==usuario)setSoNovos(false);recorte()}}><option value="">Todos</option><option value="livre">Sem responsável</option>{equipe.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>}
-        <button onClick={()=>{setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setRecorteRetornos('todos');setSoNovos(false);setSoDestaque(false);setRecorteLote(null);recorte()}}>Limpar filtros</button>
+        {supervisor && !(aba==='Carteira' && modoCarteira==='log') && <label>Responsável<select value={filtro} onChange={e=>{const val=e.target.value;setFiltro(val);if(val && val!==usuario)setSoNovos(false);recorte()}}><option value="">Todos</option><option value="livre">Sem responsável</option>{equipe.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>}
+        <button onClick={()=>{setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setRecorteRetornos('todos');setLogDesfecho('');setSoNovos(false);setSoDestaque(false);setRecorteLote(null);recorte()}}>Limpar filtros</button>
       </section>}
       {aba==='Carteira'&&recorteLote&&<div className="panel toolbar"><span>Recorte: <b>{recorteLote.titulo}</b></span><button onClick={()=>{setRecorteLote(null);recorte()}}>Ver toda a carteira</button><small>Exibe os casos que você ainda pode acessar.</small></div>}
-      {aba==='Carteira'&&<div className="toolbar filtros-rapidos">
+      {aba==='Carteira'&&modoCarteira==='ativos'&&<div className="toolbar filtros-rapidos">
         {central.pronto&&<label className="filtro-novos"><input type="checkbox" checked={soNovos} onChange={e=>{const checked=e.target.checked;setSoNovos(checked);if(checked)setFiltro('');recorte()}}/> Novos para mim · ainda não abertos ({central.resumo?.novos||0})</label>}
         <label className="filtro-novos filtro-destaque"><input type="checkbox" checked={soDestaque} onChange={e=>{setSoDestaque(e.target.checked);recorte()}}/> Apenas em destaque</label>
       </div>}
-      {aba==='Carteira' && <div className="toolbar visualizacao" aria-label="Visualização da carteira">
-        {['lista','kanban'].map(v=><button key={v} aria-pressed={visao===v} onClick={()=>{setVisao(v);recorte()}}>{v==='lista'?'Lista':'Kanban'}</button>)}
+      {aba==='Carteira' && <div className="carteira-controles">
+        <div className="toolbar visualizacao sem-margem-baixo" aria-label="Recorte da carteira">
+          <button type="button" aria-pressed={modoCarteira==='ativos'} onClick={()=>{setModoCarteira('ativos');recorte()}}>Ativos</button>
+          <button type="button" aria-pressed={modoCarteira==='log'} onClick={()=>{setModoCarteira('log');recorte()}}>Log (encerrados)</button>
+        </div>
+        {modoCarteira==='ativos' && <div className="toolbar visualizacao sem-margem-baixo" aria-label="Visualização da carteira">
+          {['lista','kanban'].map(v=><button key={v} aria-pressed={visao===v} onClick={()=>{setVisao(v);recorte()}}>{v==='lista'?'Lista':'Kanban'}</button>)}
+        </div>}
       </div>}
       {!centralAberta && carregando && exibidas.length>0 && <span className="atualizacao-discreta" role="status">Atualizando dados…</span>}
       {aba==='Perfil'?null:aba==='Administração'&&eAdminGeral?<PainelRBAC db={db} usuario={usuario} eAdminGeral={true} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Equipes'&&podeGerirEquipes?<PainelRBAC db={db} usuario={usuario} eAdminGeral={false} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Minha equipe'&&podeMinhaEquipe?<MinhaEquipe db={db} usuario={usuario} versao={versao} abrir={abrir}/>:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Organização'&&podeOrganizacao?<EspacoAdmin db={db} equipe={equipe} versao={versao} abrir={abrir} concluido={()=>reler(v=>v+1)} podeMoverMassa={podeMoverMassa} podeDemandas={podeDemandas}/>:aba==='Dashboard'&&!podeDashboardEquipe?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'&&podeDistribuir?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>:aba==='Lotes'&&podeLotes?<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} podeRemoverLote={tem('lotes.remover_historico')??supervisor}/>:<section className="panel"><p>Seu cargo não possui acesso a esta área.</p></section>) :
@@ -555,10 +630,15 @@ function CRM({usuario,conta}) {
                 <label>Responsável<select value={filtro} onChange={e=>{setFiltro(e.target.value);recorte()}}><option value="">Todos</option><option value="livre">Sem responsável</option>{equipe.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
                 <label>Visão<select value={modoLinha} onChange={e=>setModoLinha(e.target.value)}><option value="evolucao">Evolução dos casos</option><option value="entrada">Novos casos</option></select></label>
               </div>
-              <h3>Casos por etapa{filtro && ' · '+(equipe.find(c=>c.id===filtro)?.nome||'Sem responsável')}</h3>
-              <div className="cards">{exibidas.map(c=><article key={c.etapa}>
+              <h3>Em aberto · carteira ativa{filtro && ' · '+(equipe.find(c=>c.id===filtro)?.nome||'Sem responsável')}</h3>
+              <div className="cards">{exibidas.filter(c=>etapasAbertas.includes(c.etapa)).map(c=><article key={c.etapa}>
                 <small>{etapas[c.etapa]}</small><strong>{c.total}</strong>
-                <progress value={c.total} max={Math.max(1,colunas.reduce((n,l)=>n+l.total,0))} aria-label={etapas[c.etapa]}/>
+                <progress value={c.total} max={Math.max(1,exibidas.filter(x=>etapasAbertas.includes(x.etapa)).reduce((n,l)=>n+l.total,0))} aria-label={etapas[c.etapa]}/>
+              </article>)}</div>
+              <h3>Log · encerrados e recuperados{filtro && ' · '+(equipe.find(c=>c.id===filtro)?.nome||'Sem responsável')}</h3>
+              <div className="cards">{exibidas.filter(c=>!etapasAbertas.includes(c.etapa)).map(c=><article key={c.etapa}>
+                <small>{etapas[c.etapa]}</small><strong>{c.total}</strong>
+                <progress value={c.total} max={Math.max(1,exibidas.filter(x=>!etapasAbertas.includes(x.etapa)).reduce((n,l)=>n+l.total,0))} aria-label={etapas[c.etapa]}/>
               </article>)}</div>
               <h3>Prioridades por semana</h3>
               {erroLinha?<p role="alert">{erroLinha}</p>:linha===null?<p role="status">Carregando histórico…</p>:linha.length===0?<p>Sem registros no recorte.</p>:
@@ -568,6 +648,25 @@ function CRM({usuario,conta}) {
             </div>
           </details>
         </> :
+        modoCarteira==='log' ? <section className="panel"><h2>Log de casos encerrados e saídas</h2>
+          <p className="admin-sub espaco-abaixo-12">Histórico em modo leitura dos casos que já saíram da carteira ativa (por atendimento, 1 semana fechada em Monitoramento ou ausência da base).</p>
+          {logErro ? <div className="estado-vazio"><p className="erro" role="alert">{logErro}</p><button type="button" onClick={()=>reler(v=>v+1)}>Tentar novamente</button></div> :
+          logCarregando && !logDados.itens.length ? <p role="status">Carregando log…</p> :
+          !logDados.itens.length ? <p className="sem-registro">Nenhum caso no log para este filtro.</p> :
+          <div className="table"><table className="carteira-lista"><thead><tr>
+            {['Caso / entregador','Desfecho','Fechado por','Quando','Última semana','Praça','Contatos','Quarentena'].map(t=><th scope="col" key={t}>{t}</th>)}
+          </tr></thead><tbody>{logDados.itens.map(item=><tr key={item.id} className="caso-linha" onClick={()=>abrir(item)}>
+            <th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}</th>
+            <td><span className={'badge badge-desfecho-'+(item.ultimo_desfecho||'outro')}>{rotuloDesfecho[item.ultimo_desfecho]||etapas[item.etapa]||'Encerrado'}</span>{item.motivo_fechamento&&<small className="block">{item.motivo_fechamento}</small>}</td>
+            <td>{item.fechado_por_nome||'—'}</td>
+            <td>{item.fechado_em?new Date(item.fechado_em).toLocaleDateString('pt-BR'):'—'}</td>
+            <td>{item.ultima_semana||'—'}</td>
+            <td>{item.praca}</td>
+            <td>{item.total_contatos||0}</td>
+            <td>{item.reabertura_bloqueada_ate?'Até '+dataBR(item.reabertura_bloqueada_ate):'—'}</td>
+          </tr>)}</tbody></table>
+          <Paginacao coluna={{pagina:logPagina,limite:logDados.limite||20,total:logDados.total||0}} mudar={setLogPagina}/></div>}
+        </section> :
         visao==='lista' ? <section className="panel"><h2>Carteira de acompanhamento</h2>
           {exibidas.length===0 ? <div className="estado-vazio"><p>{erro ? 'Não foi possível carregar a carteira.' : 'Nenhum caso disponível para este recorte.'}</p><button type="button" onClick={()=>{setErro('');reler(v=>v+1)}}>Tentar novamente</button></div> :
           exibidas.map(c=><div className="table" key={c.etapa}><table className="carteira-lista"><thead><tr>
@@ -695,7 +794,7 @@ function Paginacao({coluna,mudar}) {
   </div>
 }
 
-function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
+function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
   const [acao,setAcao]=useState('manter')
   const [copiaNumero,setCopiaNumero]=useState('')
   const ultima=evolucao[0]
@@ -728,7 +827,8 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
       {!podeEditar && <p className="aviso-leitura-equipe">Visualização da equipe (somente leitura) — apenas o responsável, o líder da equipe ou a supervisão podem registrar atendimento neste caso.</p>}
       <h2>{origem.NomeDriver || caso.nome_entregador || ind?.motivo || caso.motivo}</h2>
       {(origem.NomeDriver || caso.nome_entregador) && <p>{ind?.motivo || caso.motivo}</p>}
-      <Badge valor={ultima?.prioridade || caso.prioridade}/> <Badge valor={etapas[caso.etapa]}/>{destacado&&<> <span className="badge badge-destaque">Em destaque</span></>}{tendencia&&<> <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora na última semana':'Piora na última semana'}</span></>}
+      <Badge valor={ultima?.prioridade || caso.prioridade}/> <Badge valor={etapas[caso.etapa]}/>{ultimoDesfecho&&<> <span className={'badge badge-desfecho-'+ultimoDesfecho}>{rotuloDesfecho[ultimoDesfecho]||ultimoDesfecho}</span></>}{destacado&&<> <span className="badge badge-destaque">Em destaque</span></>}{tendencia&&<> <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora na última semana':'Piora na última semana'}</span></>}
+      {!caso.aberto && reaberturaBloqueadaAte && <p className="texto-suave">Quarentena contra reabertura automática até <b>{dataBR(reaberturaBloqueadaAte)}</b>.</p>}
       {Number(ind?.semanas_inativo)>0 && <p>{indicador(ind.semanas_inativo,'semanas_inativo')} semana(s) sem produção</p>}
     </div>
     {!caso.aberto && casoAtivo && <article className="bloco-verificacao">
@@ -770,6 +870,19 @@ function Detalhe({caso,contatos,evolucao,totalCiclos,casoAtivo,ocupado,superviso
       </tr>)}</tbody></table></div>
     <h3>Histórico de contatos ({contatos.length})</h3>
     {contatos.length?<div className="historico-fluxo">{contatos.map(c=><p key={c.id} className="historico-item">{c.caso_id && c.caso_id!==caso.id && <><span className="badge badge-hist-etapa">Ciclo anterior · {c.caso_id.slice(0,12)}</span> </>}{c.autor_nome && <><b>{c.autor_nome}</b> · </>}<b>{c.resultado}</b> · {c.canal} · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{c.observacao && <><br/>{c.observacao}</>}</p>)}</div>:<p>Nenhum contato registrado.</p>}
+    {eventos.length>0 && <><h3>Linha do tempo do caso ({eventos.length})</h3>
+      <div className="historico-fluxo">{eventos.map(ev=><p key={ev.id} className="historico-item">
+        <span className="badge">{rotuloEvento[ev.tipo]||ev.tipo}</span>{' '}
+        <b>{ev.autor_nome||'Sistema'}</b>
+        {ev.semana_ref && <> · {ev.semana_ref}</>}
+        {' · '}{new Date(ev.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}
+        <small className="block evento-meta">
+          {ev.etapa_anterior&&ev.etapa_nova&&ev.etapa_anterior!==ev.etapa_nova ? (etapas[ev.etapa_anterior]||ev.etapa_anterior)+' → '+(etapas[ev.etapa_nova]||ev.etapa_nova) : ''}
+          {ev.responsavel_anterior_nome ? (ev.etapa_anterior&&ev.etapa_nova&&ev.etapa_anterior!==ev.etapa_nova?' · ':'')+'Dono anterior: '+ev.responsavel_anterior_nome : ''}
+          {ev.para_nome ? ' → '+ev.para_nome : ''}
+          {ev.motivo ? ' · '+ev.motivo : ''}
+        </small>
+      </p>)}</div></>}
     {podeEditar && (!casoAtivo || caso.aberto) && <form key={caso.id+'-'+caso.etapa} onSubmit={e=>{
       e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget))
       salvar('registrar_contato',{p_id:caso.id,p_canal:d.canal,p_resultado:d.resultado,p_observacao:d.obs,p_acao:acao,p_data:d.data||null,p_etapa:d.etapa,p_topico:d.topico||null},caso.aberto?'Contato registrado.':'Atendimento registrado e etapa atualizada.')
