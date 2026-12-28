@@ -443,7 +443,12 @@ function CRM({usuario,conta}) {
       setDetalhe(atual=>atual?.caso.id===caso.id
         ? {...atual,caso:{...atual.caso,destaque:proximo,dados_origem:{...(atual.caso.dados_origem||{}),Destaque:proximo}}}
         : atual)
-      reler(v=>v+1)
+      setColunas(lista=>lista.map(col=>({
+        ...col,
+        casos:col.casos.map(item=>item.id===caso.id
+          ? {...item,destaque:proximo,dados_origem:{...(item.dados_origem||{}),Destaque:proximo}}
+          : item),
+      })))
       setAviso(proximo?'Entregador colocado em destaque.':'Destaque removido.')
     } catch(e) {setErro(traduzirErro(e))}
     finally {setOcupado(false)}
@@ -496,9 +501,24 @@ function CRM({usuario,conta}) {
       ])
       if (origem.error && !hist.evolucao.length && !hist.contatos.length && !hist.eventos.length) throw origem.error
       if (!origem.data && !hist.evolucao.length && !hist.contatos.length && !hist.eventos.length) throw Error('O caso não está mais disponível para sua conta.')
+      const agora=new Date().toISOString()
+      const eraNaoVisto=caso.responsavel_id===usuario && !caso.visto_em
       if(central.pronto){
         const {error}=await db.rpc('marcar_caso_visto',{p_id:caso.id})
-        if(!error){reler(v=>v+1);central.atualizar()}
+        if(!error){
+          // Atualiza o card no lugar sem recarregar nem mudar a ordem da Lista/Kanban
+          setColunas(lista=>lista.map(col=>({
+            ...col,
+            casos:col.casos.map(item=>item.id===caso.id
+              ? {
+                  ...item,
+                  visto_em:item.visto_em||(item.responsavel_id===usuario?agora:null),
+                  ultimo_acesso_em:agora,
+                }
+              : item),
+          })))
+          if(eraNaoVisto)central.atualizar()
+        }
       }
       setDetalhe(atual=>atual?.caso.id===caso.id
         ? {
@@ -509,11 +529,11 @@ function CRM({usuario,conta}) {
             totalCiclos:hist.totalCiclos,
             ultimoDesfecho:hist.ultimoDesfecho,
             reaberturaBloqueadaAte:hist.reaberturaBloqueadaAte,
-            vistoEm:hist.vistoEm||(caso.responsavel_id===usuario?new Date().toISOString():caso.visto_em||null),
+            vistoEm:hist.vistoEm||(caso.responsavel_id===usuario?agora:caso.visto_em||null),
             ultimoContatoEm:hist.ultimoContatoEm||caso.ultimo_contato_em||null,
             ultimoContatoPorNome:hist.ultimoContatoPorNome||null,
             ultimoContatoResultado:hist.ultimoContatoResultado||caso.ultimo_contato_resultado||null,
-            ultimoAcessoEm:new Date().toISOString(),
+            ultimoAcessoEm:agora,
             ultimoAcessoPorNome:perfil?.nome||null,
             casoAtivo:ativoRes?.error?null:ativoRes?.data||null,
           }
