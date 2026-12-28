@@ -252,6 +252,24 @@ main > .aviso { position: fixed; right: 24px; bottom: 24px; z-index: 40; max-wid
 .badge-monitoramento, .badge-recuperados, .badge-ativados, .badge-ja-rodou, .badge-tendencia-melhora, .badge-hist-verificacao { background: var(--positivo-fundo); color: var(--positivo); border-color: transparent; }
 .badge-novo, .badge-em-contato, .badge-agendado, .badge-hist-contato { background: var(--info-fundo); color: var(--info); border-color: transparent; }
 .badge-destaque { background: var(--destaque-fundo); color: var(--destaque-texto); border-color: transparent; }
+.badge-canal-whatsapp { background: var(--positivo-fundo); color: var(--positivo); border-color: transparent; }
+.badge-canal-telegram { background: var(--info-fundo); color: var(--info); border-color: transparent; }
+.badge-canal-ligacao { background: var(--alerta-fundo); color: var(--alerta); border-color: transparent; }
+.badge-canal-outro { background: var(--elevado); color: var(--secundario); border-color: var(--borda); }
+
+.canal-confirmar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--borda); }
+.canal-confirmar-label { font-size: 12px; color: var(--suave); }
+.canal-confirmar button { min-height: 28px; font-size: 12px; padding: 0 10px; border-radius: 6px; }
+.canal-confirmar button[aria-pressed=true].canal-btn-whatsapp { background: var(--positivo-fundo); color: var(--positivo); border-color: var(--positivo); }
+.canal-confirmar button[aria-pressed=true].canal-btn-telegram { background: var(--info-fundo); color: var(--info); border-color: var(--info); }
+.canal-confirmar button[aria-pressed=true].canal-btn-ligacao { background: var(--alerta-fundo); color: var(--alerta); border-color: var(--alerta); }
+.canal-confirmar button[aria-pressed=true].canal-btn-outro { background: var(--destaque-fundo); color: var(--destaque-texto); border-color: var(--destaque); }
+
+.exec-canais-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.exec-canal-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border-radius: 10px; background: var(--elevado); border: 1px solid var(--borda); }
+.exec-canal-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.exec-canal-taxa { font-size: 20px; font-weight: 500; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; color: var(--texto); }
+.exec-canal-card small { font-size: 12px; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; color: var(--suave); }
 
 /* Tables */
 .table { overflow: auto; }

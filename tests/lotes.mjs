@@ -1002,4 +1002,68 @@ assert.equal(resRest.dados_origem.CelularManual,undefined)
 assert.equal(resRest.dados_origem.Celular,'85988887777')
 
 console.log('PASS: Edição auditada de contato do driver (todos os cargos autorizados, proteção contra sobrescrita no Power BI, destravamento de quarentena 2A e restauração da base).')
+
+// Suíte #27: Tags de canal, retorno por canal (WhatsApp/Telegram) e botão CanalPreferido no prontuário
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003800_canais_contato_e_retorno.sql',repo),'utf8'))
+
+const overP=(await query("select count(*)::int n, array_agg(pronargs) args from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='painel_atendimentos'"))[0]
+assert.deepEqual(overP,{n:1,args:[5]},'painel_atendimentos mantém assinatura única de 5 parâmetros')
+const overI=(await query("select count(*)::int n, array_agg(pronargs) args from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='resumo_semanal_insights'"))[0]
+assert.deepEqual(overI,{n:1,args:[4]},'resumo_semanal_insights mantém assinatura única de 4 parâmetros')
+
+// Canal preferido: colaborador marca no próprio caso, bloqueado no alheio, sobrevive ao Power BI
+await as(colabLife)
+await assert.rejects(()=>query("select definir_canal_preferido($1,'SMS')",[idTel['tel-edit']]),/Canal inválido/i)
+await assert.rejects(()=>query("select definir_canal_preferido($1,'WhatsApp')",[idTel['tel-alheio']]),/permissão/i)
+const cPref=(await query("select definir_canal_preferido($1,'WhatsApp') d",[idTel['tel-edit']]))[0].d
+assert.equal(cPref.canal_preferido,'WhatsApp')
+assert.equal(cPref.dados_origem.CanalPreferido,'WhatsApp')
+assert.equal((await query("select count(*)::int n from public.eventos_caso where caso_id=$1 and tipo='canal_preferido_atualizado'",[idTel['tel-edit']]))[0].n,1)
+
+await db.exec('reset role')
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W52',JSON.stringify([
+  mkTel('2026-W52','tel-edit','85988887777'),
+])])
+assert.equal((await query("select dados_origem->>'CanalPreferido' c from public.casos where id=$1",[idTel['tel-edit']]))[0].c,'WhatsApp','CanalPreferido sobrevive à importação')
+
+// Retorno por canal em painel_atendimentos e resumo_semanal_insights
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W51',JSON.stringify([
+  mkTel('2026-W51','can-1','85911110001'),
+  mkTel('2026-W51','can-2','85911110002'),
+])])
+const idCan=Object.fromEntries((await query("select id,entregador_id from public.casos where entregador_id like 'can-%'")).map(r=>[r.entregador_id,r.id]))
+await query("update public.casos set praca='BELEM_CANAL' where entregador_id like 'can-%'")
+await as(supervisor)
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([
+  {id:idCan['can-1'],responsavel_id:null},
+  {id:idCan['can-2'],responsavel_id:null},
+]),colabLife,'Lote Canais'])
+
+await as(colabLife)
+await query("select registrar_contato($1,'WhatsApp','Respondeu','Ok no zap','manter',null,'em_contato',null)",[idCan['can-1']])
+await query("select registrar_contato($1,'WhatsApp','Sem resposta','Nao leu','manter',null,'em_contato',null)",[idCan['can-2']])
+await query("select registrar_contato($1,'Telegram','Sem resposta','Nao respondeu tg','manter',null,'em_contato',null)",[idCan['can-1']])
+await query("select registrar_contato($1,'Telegram','Solicitou retorno','Respondeu no tg','manter',null,'em_contato',null)",[idCan['can-2']])
+
+await db.exec('reset role')
+await query("update public.contatos set criado_em='2026-12-22 10:00:00-03'::timestamptz where caso_id in ($1,$2)",[idCan['can-1'],idCan['can-2']])
+
+await as(supervisor)
+const pCan=(await query("select painel_atendimentos('2026-12-21'::date, null, 'BELEM_CANAL', null, null) d"))[0].d
+const mapCan=Object.fromEntries(pCan.resumo_semana.por_canal.map(c=>[c.canal,c]))
+assert.deepEqual(
+  {w:mapCan.WhatsApp,t:mapCan.Telegram},
+  {
+    w:{canal:'WhatsApp',tentativas:2,entregadores:2,retornos:1,entregadores_retorno:1},
+    t:{canal:'Telegram',tentativas:2,entregadores:2,retornos:1,entregadores_retorno:1},
+  }
+)
+await as(colabLife)
+const iCan=(await query("select resumo_semanal_insights('2026-12-21'::date, null, 'BELEM_CANAL', null) d"))[0].d
+assert.equal(iCan.por_canal.length,2)
+assert.equal(iCan.por_canal.find(c=>c.canal==='WhatsApp').entregadores_retorno,1)
+assert.equal(iCan.por_canal.find(c=>c.canal==='Telegram').entregadores_retorno,1)
+
+console.log('PASS: Canais de contato (CanalPreferido protegido/auditado + por_canal com retornos em painel_atendimentos e resumo_semanal_insights).')
 await db.close()

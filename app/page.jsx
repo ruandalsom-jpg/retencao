@@ -38,6 +38,7 @@ const rotuloEvento = {
   atribuido: 'Atribuído',
   devolvido_limbo: 'Devolvido para Sem responsável',
   telefone_atualizado: 'Contato atualizado',
+  canal_preferido_atualizado: 'Canal confirmado',
 }
 const colunasKanban = { ...Object.fromEntries(Object.entries(etapas).slice(0, 3)), monitoramento: 'Monitoramento' }
 function dataHoraCurta(v) {
@@ -53,7 +54,7 @@ function ultimaAberturaEfetiva(item) {
   if (!datas.length) return null
   return datas.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
 }
-const selecaoCampos = 'id,entregador_id,praca,semana_entrada,motivo,prioridade,responsavel_id,aberto,etapa,proximo_contato,nome_entregador:dados_origem->>NomeDriver,destaque:dados_origem->>Destaque'
+const selecaoCampos = 'id,entregador_id,praca,semana_entrada,motivo,prioridade,responsavel_id,aberto,etapa,proximo_contato,nome_entregador:dados_origem->>NomeDriver,destaque:dados_origem->>Destaque,canal_preferido:dados_origem->>CanalPreferido'
 const emDestaque = item => item?.destaque === 'true' || item?.destaque === true || item?.dados_origem?.Destaque === true || item?.dados_origem?.Destaque === 'true'
 const limiteLista = 20
 const limiteKanban = 20
@@ -62,6 +63,12 @@ const etapasAbertas = Object.keys(etapas).slice(0, 3)
 function Badge({valor}) {
   const chave=normalize(valor).replace(/[^a-z0-9]+/g,'-')
   return <span className={'badge badge-'+chave}>{{media:'Média',reativacao:'Reativação'}[chave] || valor || '—'}</span>
+}
+function BadgeCanal({canal,prefixo=''}) {
+  if (!canal) return null
+  const chave=normalize(canal).replace(/[^a-z0-9]+/g,'-')
+  const classe=['whatsapp','telegram','ligacao'].includes(chave)?'badge-canal-'+chave:'badge-canal-outro'
+  return <span className={'badge '+classe}>{prefixo}{canal}</span>
 }
 function dataBR(valor) {
   return valor ? valor.split('-').reverse().join('/') : '—'
@@ -472,6 +479,28 @@ function CRM({usuario,conta}) {
     } catch(e) {setErro(traduzirErro(e))}
     finally {setOcupado(false)}
   }
+  async function definirCanalPreferido(caso, canal) {
+    if (ocupado) return
+    const proximo = (caso.dados_origem?.CanalPreferido || '') === canal ? '' : canal
+    setOcupado(true);setErro('');setAviso('')
+    try {
+      const {data,error}=await db.rpc('definir_canal_preferido',{p_id:caso.id,p_canal:proximo})
+      if (error) throw error
+      const novaOrigem=data?.dados_origem || caso.dados_origem || {}
+      const hist=await carregarHistoricoCaso(caso.id)
+      setDetalhe(atual=>atual?.caso.id===caso.id
+        ? {...atual,caso:{...atual.caso,canal_preferido:data?.canal_preferido||null,dados_origem:novaOrigem},eventos:hist.eventos}
+        : atual)
+      setColunas(lista=>lista.map(col=>({
+        ...col,
+        casos:col.casos.map(item=>item.id===caso.id
+          ? {...item,canal_preferido:data?.canal_preferido||null,dados_origem:{...(item.dados_origem||{}),CanalPreferido:data?.canal_preferido||null}}
+          : item),
+      })))
+      setAviso(data?.canal_preferido?'Contato confirmado por '+data.canal_preferido+'.':'Canal confirmado removido.')
+    } catch(e) {setErro(traduzirErro(e))}
+    finally {setOcupado(false)}
+  }
   async function atualizarContatoDriver(caso, novoTelefone) {
     if (ocupado) return false
     setOcupado(true);setErro('');setAviso('')
@@ -782,7 +811,7 @@ function CRM({usuario,conta}) {
             const nome=equipe.find(p=>p.id===item.responsavel_id)?.nome || (item.responsavel_id===usuario?perfil.nome:item.responsavel_id?'Atribuído':'Sem responsável')
             return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}</th>
               <td>{item.semana_entrada}</td><td>{item.praca}{item.subpraca && <small className="block">{item.subpraca}</small>}</td><td>{item.motivo}</td>
-              <td><Badge valor={item.prioridade_atual||atual?.prioridade||item.prioridade}/></td><td><Badge valor={etapas[item.etapa]}/></td><td>{nome}</td>
+              <td><Badge valor={item.prioridade_atual||atual?.prioridade||item.prioridade}/></td><td><Badge valor={etapas[item.etapa]}/>{item.canal_preferido&&<> <BadgeCanal canal={item.canal_preferido}/></>}</td><td>{nome}</td>
               <td>{item.visto_em?<span className="badge badge-lido"><Eye size={12} strokeWidth={1.5} aria-hidden="true"/> Visualizado</span>:item.responsavel_id?<span className="badge badge-nao-lido"><EyeOff size={12} strokeWidth={1.5} aria-hidden="true"/> Não visualizado</span>:<small className="texto-suave">—</small>}</td>
               <td>{item.ultimo_contato_em?dataCurta(item.ultimo_contato_em):<small className="texto-suave">Sem contato</small>}</td>
               <td>{ultimaAberturaEfetiva(item)?dataHoraCurta(ultimaAberturaEfetiva(item)):<small className="texto-suave">Nunca aberto</small>}</td>
@@ -803,7 +832,7 @@ function CRM({usuario,conta}) {
               {detalhe.carregando ? <p role="status">Carregando dados e histórico…</p> :
                 <><p role="alert">{detalhe.erro}</p><button onClick={()=>abrir(detalhe.caso)}>Tentar novamente</button></>}
             </section>
-          : <Detalhe {...detalhe} ocupado={ocupado} supervisor={supervisor} equipe={equipe} salvar={salvar} alternarDestaque={alternarDestaque} atualizarContato={atualizarContatoDriver} abrirOutro={abrir} enviarCasoAtivo={enviarCasoAtivo} pegarCasoAtivo={pegarCasoAtivo}
+          : <Detalhe {...detalhe} ocupado={ocupado} supervisor={supervisor} equipe={equipe} salvar={salvar} alternarDestaque={alternarDestaque} atualizarContato={atualizarContatoDriver} definirCanal={definirCanalPreferido} abrirOutro={abrir} enviarCasoAtivo={enviarCasoAtivo} pegarCasoAtivo={pegarCasoAtivo}
               podeEditar={podeAtender && (detalhe.caso.responsavel_id===usuario || escopo==='todos' || (escopo==='equipe' && membrosEquipeIds.includes(detalhe.caso.responsavel_id)))}/>}
       </PainelCaso>}
     </>}
@@ -879,6 +908,7 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
               <span className="kanban-tag" title="Prioridade atual"><span className={'kanban-tag-bar bar-'+prioChave}/>{prio==='Media'?'Média':prio==='Reativacao'?'Reativação':prio}</span>
               {c.etapa==='monitoramento' && <span className="kanban-tag">{etapas[item.etapa]}</span>}
               <span className="kanban-tag" title="Semana de atualização">{item.ultima_semana||item.semana_entrada}</span>
+              {item.canal_preferido && <BadgeCanal canal={item.canal_preferido}/>}
               {item.proximo_contato && <span className={'kanban-tag kanban-tag-prazo prazo-'+prazoSituacao} title="Próximo contato"><Calendar size={12} strokeWidth={1.5} aria-hidden="true"/>{dataBR(item.proximo_contato).slice(0,5)}</span>}
             </div>
             <div className="kanban-atividade">
@@ -908,7 +938,7 @@ function Paginacao({coluna,mudar}) {
   </div>
 }
 
-function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,vistoEm,ultimoContatoEm,ultimoContatoPorNome,ultimoContatoResultado,ultimoAcessoEm,ultimoAcessoPorNome,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,atualizarContato,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
+function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,vistoEm,ultimoContatoEm,ultimoContatoPorNome,ultimoContatoResultado,ultimoAcessoEm,ultimoAcessoPorNome,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,atualizarContato,definirCanal,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
   const [acao,setAcao]=useState('manter')
   const [copiaNumero,setCopiaNumero]=useState('')
   const [editandoTel,setEditandoTel]=useState(false)
@@ -953,7 +983,7 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
       {!podeEditar && <p className="aviso-leitura-equipe">Visualização da equipe (somente leitura) — apenas o responsável, o líder da equipe ou a supervisão podem registrar atendimento neste caso.</p>}
       <h2>{origem.NomeDriver || caso.nome_entregador || ind?.motivo || caso.motivo}</h2>
       {(origem.NomeDriver || caso.nome_entregador) && <p>{ind?.motivo || caso.motivo}</p>}
-      <Badge valor={ultima?.prioridade || caso.prioridade}/> <Badge valor={etapas[caso.etapa]}/>{ultimoDesfecho&&<> <span className={'badge badge-desfecho-'+ultimoDesfecho}>{rotuloDesfecho[ultimoDesfecho]||ultimoDesfecho}</span></>}{destacado&&<> <span className="badge badge-destaque">Em destaque</span></>}{tendencia&&<> <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora na última semana':'Piora na última semana'}</span></>}
+      <Badge valor={ultima?.prioridade || caso.prioridade}/> <Badge valor={etapas[caso.etapa]}/>{origem.CanalPreferido&&<> <BadgeCanal canal={origem.CanalPreferido} prefixo="Deu certo: "/></>}{ultimoDesfecho&&<> <span className={'badge badge-desfecho-'+ultimoDesfecho}>{rotuloDesfecho[ultimoDesfecho]||ultimoDesfecho}</span></>}{destacado&&<> <span className="badge badge-destaque">Em destaque</span></>}{tendencia&&<> <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora na última semana':'Piora na última semana'}</span></>}
       {!caso.aberto && reaberturaBloqueadaAte && <p className="texto-suave">Quarentena contra reabertura automática até <b>{dataBR(reaberturaBloqueadaAte)}</b>.</p>}
       {Number(ind?.semanas_inativo)>0 && <p>{indicador(ind.semanas_inativo,'semanas_inativo')} semana(s) sem produção</p>}
     </div>
@@ -1025,6 +1055,19 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
         <a className="telegram" href={'https://t.me/+'+telefone} target="_blank" rel="noreferrer">Abrir Telegram</a>
         <button type="button" onClick={copiarNumero}>Copiar número</button>
       </div><small className="block" role="status">{copiaNumero}</small></>}
+      {podeEditar && definirCanal && (
+        <div className="canal-confirmar" role="group" aria-label="Sinalizar canal que deu certo">
+          <span className="canal-confirmar-label">Deu certo por:</span>
+          {['WhatsApp','Telegram','Ligação'].map(ch=>{
+            const ativo=origem.CanalPreferido===ch
+            const chave=normalize(ch).replace(/[^a-z0-9]+/g,'-')
+            return <button key={ch} type="button" className={'canal-btn-'+chave} aria-pressed={ativo} disabled={ocupado} onClick={()=>definirCanal(caso,ch)}>
+              {ativo?'✓ ':''}{ch}
+            </button>
+          })}
+          {origem.CanalPreferidoPorNome && <small className="texto-suave">({origem.CanalPreferidoPorNome})</small>}
+        </div>
+      )}
     </article>}
     {ultima && <><h3>Última semana registrada · {rotuloSemanaBase(ultima.semana)}</h3>
       <p>{ind?.motivo || caso.motivo} · {ultima.prioridade}</p>
@@ -1035,7 +1078,7 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
         {['horas_online','pedidos','ofertas','rejeicao_pct','semanas_inativo'].map(k=><td key={k}>{indicador(e.indicadores?.[k],k)}</td>)}
       </tr>)}</tbody></table></div>
     <h3>Histórico de contatos ({contatos.length})</h3>
-    {contatos.length?<div className="historico-fluxo">{contatos.map(c=><p key={c.id} className="historico-item">{c.caso_id && c.caso_id!==caso.id && <><span className="badge badge-hist-etapa">Ciclo anterior · {c.caso_id.slice(0,12)}</span> </>}{c.autor_nome && <><b>{c.autor_nome}</b> · </>}<b>{c.resultado}</b> · {c.canal} · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{c.observacao && <><br/>{c.observacao}</>}</p>)}</div>:<p>Nenhum contato registrado.</p>}
+    {contatos.length?<div className="historico-fluxo">{contatos.map(c=><p key={c.id} className="historico-item">{c.caso_id && c.caso_id!==caso.id && <><span className="badge badge-hist-etapa">Ciclo anterior · {c.caso_id.slice(0,12)}</span> </>}{c.autor_nome && <><b>{c.autor_nome}</b> · </>}<b>{c.resultado}</b> <BadgeCanal canal={c.canal}/> · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{c.observacao && <><br/>{c.observacao}</>}</p>)}</div>:<p>Nenhum contato registrado.</p>}
     {eventos.length>0 && <><h3>Linha do tempo do caso ({eventos.length})</h3>
       <div className="historico-fluxo">{eventos.map(ev=><p key={ev.id} className="historico-item">
         <span className="badge">{rotuloEvento[ev.tipo]||ev.tipo}</span>{' '}
@@ -1056,7 +1099,7 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
       <h3>{caso.aberto?'Registrar atendimento':'Reabrir caso e registrar atendimento'}</h3>
       {!caso.aberto && <p><small>Este caso está em <b>{etapas[caso.etapa]}</b>. Para retirar dessa etapa, selecione uma etapa aberta (ex.: Em contato ou Aguardando retorno) e salve.</small></p>}
       <div className="toolbar">
-        <label>Canal<select name="canal" defaultValue={contatos[0]?.canal || 'WhatsApp'}><option>WhatsApp</option><option>Telegram</option><option>Ligação</option><option>Outro</option></select></label>
+        <label>Canal<select name="canal" key={origem.CanalPreferido||'padrao'} defaultValue={origem.CanalPreferido || contatos[0]?.canal || 'WhatsApp'}><option>WhatsApp</option><option>Telegram</option><option>Ligação</option><option>Outro</option></select></label>
         <label>Resultado<select name="resultado" defaultValue={contatos[0]?.resultado || 'Respondeu'}><option>Respondeu</option><option>Sem resposta</option><option>Número inválido</option><option>Solicitou retorno</option><option>Retornou à operação</option><option>Recusou</option></select></label>
         <label>Tópico relatado<select name="topico" defaultValue=""><option value="">Detectar automaticamente</option>{topicosRelatados.map(t=><option key={t}>{t}</option>)}</select></label>
         <label>Etapa<select name="etapa" defaultValue={!caso.aberto||caso.etapa==='novo'?'em_contato':caso.etapa}>{(caso.aberto?Object.entries(etapas).slice(1):Object.entries(etapas)).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}</select></label>

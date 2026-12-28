@@ -83,6 +83,30 @@ const nomeCurtoResultado = r => r === 'Solicitou retorno' ? 'Pediu retorno' : r
 const primeiroNome = nome => String(nome || '').trim().split(/\s+/)[0] || '—'
 const semanaCurta = s => String(s || '').replace(/^\d{4}-/, '')
 const formatarPrio = p => ({ Reativacao: 'Reativação', Media: 'Média' }[p] || p || '—')
+const classeCanal = canal => {
+  const c = String(canal || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+  if (c === 'whatsapp') return 'badge-canal-whatsapp'
+  if (c === 'telegram') return 'badge-canal-telegram'
+  if (c === 'ligacao') return 'badge-canal-ligacao'
+  return 'badge-canal-outro'
+}
+
+function BlocoCanais({ canais }) {
+  if (!canais?.length) return null
+  return <div className="exec-canais-grid">
+    {canais.map(ch => {
+      const taxa = pct(ch.entregadores_retorno, ch.entregadores)
+      return <article key={ch.canal} className="exec-canal-card">
+        <div className="exec-canal-topo">
+          <span className={'badge ' + classeCanal(ch.canal)}>{ch.canal}</span>
+          <strong className="exec-canal-taxa">{ch.entregadores > 0 ? taxa + '%' : '—'}</strong>
+        </div>
+        <small>{inteiro(ch.entregadores_retorno)} de {inteiro(ch.entregadores)} entregadores c/ retorno</small>
+        <small>{inteiro(ch.retornos)} de {inteiro(ch.tentativas)} tentativas c/ retorno</small>
+      </article>
+    })}
+  </div>
+}
 
 function useConsulta(db, nome, parametros, versao) {
   const ativoReq = parametros !== null
@@ -297,6 +321,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
   const topicos = dados?.topicos || []
   const porDia = dados?.por_dia || []
   const resultados = dados?.resultados || {}
+  const porCanal = dados?.por_canal || []
   const lista = chamadosRes?.dados
 
   const totalContatos = Number(r?.retencao_contatos ?? r?.total_contatos ?? 0)
@@ -324,6 +349,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
       .filter(([, q]) => Number(q) > 0)
       .sort((a, b) => Number(b[1]) - Number(a[1]))
       .map(([k, q]) => `• ${nomeCurtoResultado(k)}: ${inteiro(q)} (${pct(q, totalContatos)}% das tentativas)`)
+    const linhasCanal = porCanal.map(ch => `• ${ch.canal}: ${inteiro(ch.entregadores_retorno)} de ${inteiro(ch.entregadores)} entregadores c/ retorno (${pct(ch.entregadores_retorno, ch.entregadores)}%) · ${inteiro(ch.retornos)}/${inteiro(ch.tentativas)} tentativas`)
     const linhasTop = topicos.slice(0, 5)
       .map(t => `• ${nomeCurtoTopico[t.topico] || t.topico}: ${inteiro(t.total)}`)
     const diff = totalEntregadores - Number(r.retencao_anterior || 0)
@@ -339,6 +365,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
         `• Melhoraram c/ contato válido: *${inteiro(ev.melhoraram)}*`,
       ] : []),
       ...(linhasRes.length ? [``, `*Resultados (${inteiro(totalContatos)} tentativas):*`, ...linhasRes] : []),
+      ...(linhasCanal.length ? [``, `*Retorno por canal:*`, ...linhasCanal] : []),
       ...(linhasTop.length ? [``, `*Principais motivos relatados (únicos):*`, ...linhasTop] : []),
     ].join('\n')
     try {
@@ -464,6 +491,13 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
         </div>
       </section>
 
+      {porCanal.length > 0 && (
+        <section className="panel exec-bloco">
+          <h3>Retorno por canal ({rotuloSemana})</h3>
+          <BlocoCanais canais={porCanal} />
+        </section>
+      )}
+
       {dados.saidas_automaticas && (Number(dados.saidas_automaticas.saiu_monitoramento) > 0 || Number(dados.saidas_automaticas.inativo_longo) > 0 || Number(dados.saidas_automaticas.saiu_base) > 0) && (
         <section className="panel saidas-strip" aria-label="Saídas automáticas da semana">
           <small className="mix-label">Saídas automáticas da sua carteira ({rotuloSemana}):</small>
@@ -513,7 +547,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
                   semana_entrada: item.semana_entrada, motivo: item.motivo, prioridade: item.prioridade, proximo_contato: item.proximo_contato,
                 })}>
                   <th scope="row"><b>{item.nome}</b><small className="block">{item.registro_id.slice(0, 12)}{item.praca ? ' · ' + item.praca : ''}</small></th>
-                  <td><b>{item.resultado}</b>{item.canal ? <small> · {item.canal}</small> : null}{item.topico && <small className="block">{nomeCurtoTopico[item.topico] || item.topico}</small>}</td>
+                  <td><b>{item.resultado}</b>{item.canal ? <> <span className={'badge ' + classeCanal(item.canal)}>{item.canal}</span></> : null}{item.topico && <small className="block">{nomeCurtoTopico[item.topico] || item.topico}</small>}</td>
                   <td>{item.observacao || <small className="texto-suave">—</small>}</td>
                   <td>{dataHoraBR(item.criado_em)}</td>
                 </tr>)}</tbody>
@@ -803,6 +837,13 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
         </div>
       </section>
 
+      {resumo.por_canal?.length > 0 && (
+        <section className="panel exec-bloco">
+          <h3>Retorno por canal ({rotuloSemana})</h3>
+          <BlocoCanais canais={resumo.por_canal} />
+        </section>
+      )}
+
       {comp?.disponivel && (
         <details className="panel detalhes-admin" open={abrirProva} onToggle={e => setAbrirProva(e.currentTarget.open)}>
           <summary>Prova da evolução da base · {semanaCurta(comp.semana_anterior)} → {semanaCurta(comp.semana_atual)} · contatos até {diaAntesSemanaBR(comp.semana_atual)} ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram · contato válido'})</summary>
@@ -953,7 +994,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
                   semana_entrada: item.semana_entrada, motivo: item.motivo, prioridade: item.prioridade, proximo_contato: item.proximo_contato,
                 })}>
                   <th scope="row"><b>{item.nome}</b><small className="block">{item.registro_id.slice(0, 12)}{item.praca ? ' · ' + item.praca : ''}</small></th>
-                  <td><b>{item.resultado}</b>{item.topico && <small className="block">{nomeCurtoTopico[item.topico] || item.topico}</small>}</td>
+                  <td><b>{item.resultado}</b>{item.canal ? <> <span className={'badge ' + classeCanal(item.canal)}>{item.canal}</span></> : null}{item.topico && <small className="block">{nomeCurtoTopico[item.topico] || item.topico}</small>}</td>
                   <td>{item.observacao || <small className="texto-suave">—</small>}</td>
                   <td>{item.autor_nome}</td>
                   <td>{dataHoraBR(item.criado_em)}</td>
