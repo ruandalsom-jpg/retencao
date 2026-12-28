@@ -661,16 +661,17 @@ progress { width: 100%; height: 6px; accent-color: var(--destaque); }
 .exec-barra-fill.neutro { background: var(--suave); }
 .exec-barra-fill.vermelho { background: var(--negativo); }
 .exec-kpi-sub { font-size: 12px; color: var(--suave); font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; }
-.exec-kpi .kpi-delta { margin-top: -2px; }
+.exec-kpi { justify-content: flex-start; }
+.exec-kpi-rodape { margin-top: auto; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.exec-kpi .kpi-delta { margin-top: 0; }
+.exec-barras-evolucao .exec-barra-linha { grid-template-columns: 176px 1fr 84px; }
 .exec-strip { padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.exec-strip .mix-label { margin-right: 4px; }
-.exec-strip-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; background: var(--elevado); border: 1px solid var(--borda); font-size: 12px; color: var(--secundario); font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; }
+.exec-strip-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 4px 8px; border-radius: 6px; background: var(--elevado); border: 1px solid var(--borda); font-size: 12px; color: var(--secundario); font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; }
 .exec-strip-chip b { color: var(--texto); font-weight: 500; }
-.exec-strip-chip.clicavel { cursor: pointer; min-height: 28px; transition: border-color 140ms var(--ease), background-color 140ms var(--ease); }
+.exec-strip-chip.clicavel { cursor: pointer; transition: border-color 140ms var(--ease), background-color 140ms var(--ease); }
 .exec-strip-chip.clicavel:hover { border-color: var(--borda-forte); background: var(--hover); }
 .exec-strip-chip.clicavel.ativo { border-color: var(--destaque); background: var(--destaque-fundo); color: var(--texto); }
-.evolucao-tipo-ativo { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 8px; border-radius: 6px; background: var(--destaque-fundo); color: var(--destaque-texto); font-weight: 500; }
-.exec-colab-metrics { display: flex; flex-direction: column; gap: 2px; width: 100%; border-top: 1px solid var(--borda); margin-top: 6px; padding-top: 6px; font-size: 12px; font-family: var(--font-mono), monospace; color: var(--secundario); font-variant-numeric: tabular-nums; }
+.exec-prova-abas { margin-bottom: 0; width: auto; max-width: 100%; flex-wrap: wrap; }
 .exec-barra-valor { text-align: right; font-size: 12px; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; color: var(--secundario); white-space: nowrap; }
 .exec-barra-valor-curto { color: var(--texto); font-weight: 500; }
 .exec-nota { margin: 12px 0 0; font-size: 12px; color: var(--suave); }
@@ -695,37 +696,69 @@ progress { width: 100%; height: 6px; accent-color: var(--destaque); }
 .colab-legenda-linha > b { font-family: var(--font-mono), monospace; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--texto); }
 .colab-legenda-linha > b small { font-weight: 400; color: var(--suave); }
 
-.exec-colab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 12px; }
+.exec-colab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 12px; }
 .exec-colab-card {
   position: relative;
+  display: flex;
   background: var(--elevado);
   border: 1px solid var(--borda);
   border-radius: 12px;
   transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
 }
 .exec-colab-card:hover { border-color: var(--borda-forte); }
-.exec-colab-card.destaque-taxa { background: var(--superficie); border-color: var(--destaque); }
-.exec-colab-card.selecionado { background: var(--destaque-fundo); border-color: var(--destaque); }
+.exec-colab-card.destaque-taxa { background: var(--superficie); border-color: var(--destaque); box-shadow: inset 2px 0 0 var(--destaque); }
+.exec-colab-card.selecionado { background: var(--destaque-fundo); border-color: var(--destaque); box-shadow: inset 2px 0 0 var(--destaque); }
 .exec-colab-card-btn {
   width: 100%;
+  height: 100%;
   min-height: 0;
-  padding: 16px 12px;
+  padding: 16px;
   border: 0;
   border-radius: 12px;
   background: transparent;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 4px;
+  align-items: stretch;
+  text-align: left;
+  gap: 8px;
   color: inherit;
 }
 .exec-colab-card-btn:hover:not(:disabled) { background: transparent; border-color: transparent; }
-.exec-colab-card-btn b { font-size: 14px; font-weight: 500; color: var(--texto); }
-.exec-colab-card-btn small { font-size: 12px; color: var(--suave); font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; }
-.exec-colab-card-btn strong { font-size: 24px; line-height: 1.1; margin: 4px 0; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; font-weight: 500; }
-.exec-colab-sub { font-size: 12px; color: var(--suave); }
+.exec-colab-head { display: flex; align-items: center; gap: 8px; padding-right: 28px; min-width: 0; }
+.exec-colab-head b { font-size: 14px; font-weight: 500; color: var(--texto); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.exec-colab-head .badge { flex-shrink: 0; }
+.exec-colab-carteira { font-size: 12px; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; color: var(--suave); white-space: nowrap; }
+.exec-colab-hero { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
+.exec-colab-hero strong { font-size: 28px; line-height: 1; margin: 0; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; font-weight: 500; color: var(--texto); }
+.exec-colab-hero span { font-size: 13px; color: var(--secundario); }
+.exec-colab-sub { font-size: 12px; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; color: var(--suave); margin-top: -4px; }
 .exec-colab-card.destaque-taxa .exec-colab-sub { color: var(--destaque-texto); font-weight: 500; }
+.exec-colab-metrics {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 4px;
+  column-gap: 12px;
+  margin: 8px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--borda);
+  font-size: 12px;
+}
+.exec-colab-metrics dt { color: var(--suave); font-weight: 400; }
+.exec-colab-metrics dd { margin: 0; text-align: right; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; color: var(--texto); font-weight: 500; }
+.exec-colab-pendencias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--borda);
+  font-size: 12px;
+  font-family: var(--font-mono), monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--suave);
+}
+.exec-colab-pendencias .alerta-negativo { color: var(--negativo); font-weight: 500; }
+.exec-colab-acoes { margin-top: 12px; }
 .exec-colab-hide { position: absolute; top: 8px; right: 8px; min-height: 24px; width: 24px; padding: 0; border: 0; background: transparent; border-radius: 6px; color: var(--suave); opacity: 0; transition: opacity 140ms var(--ease), background-color 140ms var(--ease); z-index: 1; }
 .exec-colab-card:hover .exec-colab-hide, .exec-colab-card:focus-within .exec-colab-hide, .exec-colab-hide:focus-visible { opacity: 1; }
 .exec-colab-hide:hover { background: var(--hover); color: var(--texto); }
@@ -908,7 +941,9 @@ progress { width: 100%; height: 6px; accent-color: var(--destaque); }
 @media (max-width: 600px) {
   .painel-caso { width: 100%; }
   .painel-caso-conteudo { padding: 16px; }
-  .exec-barra-linha, .exec-barras-motivos .exec-barra-linha { grid-template-columns: 112px 1fr 68px; gap: 8px; font-size: 12px; }
+  .exec-barra-linha, .exec-barras-motivos .exec-barra-linha, .exec-barras-evolucao .exec-barra-linha { grid-template-columns: 120px 1fr 72px; gap: 8px; font-size: 12px; }
+  .exec-kpi { padding: 12px 16px; }
+  .exec-kpi strong { font-size: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

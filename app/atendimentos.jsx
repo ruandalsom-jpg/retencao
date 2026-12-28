@@ -35,7 +35,7 @@ const rotuloTipoEvolucao = {
   pioraram: 'Pioraram',
   saidos_risco: 'Saíram do risco',
   voltaram: 'Voltaram (base)',
-  voltaram_validos: 'Voltaram c/ contato válido',
+  voltaram_validos: 'Voltaram · contato válido',
   voltaram_organicos: 'Voltaram (orgânicos)',
 }
 
@@ -82,7 +82,7 @@ function Delta({ atual, anterior, sufixo = 'vs sem. passada' }) {
   if (diff === 0) return <span className="kpi-delta neutro">= igual {sufixo}</span>
   const positivo = diff > 0
   return <span className={'kpi-delta ' + (positivo ? 'positivo' : 'negativo')}>
-    {positivo ? <ArrowUpRight size={13} aria-hidden="true" /> : <ArrowDownRight size={13} aria-hidden="true" />}
+    {positivo ? <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" /> : <ArrowDownRight size={13} strokeWidth={1.5} aria-hidden="true" />}
     {positivo ? '+' : ''}{inteiro(diff)} {sufixo}
   </span>
 }
@@ -157,7 +157,7 @@ function TabelaProvaEvolucao({ consulta, pagina, mudarPagina, abrirCaso }) {
 
   return <>
     <div className="table"><table className="carteira-lista">
-      <thead><tr><th>Entregador</th><th>Faixa</th><th>Produção</th><th>Contato válido (45d antes)</th></tr></thead>
+      <thead><tr><th scope="col">Entregador</th><th scope="col">Faixa</th><th scope="col">Produção</th><th scope="col">Contato válido (45d antes)</th></tr></thead>
       <tbody>{dados.itens.map(item => <tr key={item.id} className="caso-linha" onClick={() => abrirCaso?.(item)}>
         <th scope="row">
           <b>{item.nome_entregador}</b>
@@ -181,8 +181,8 @@ function TabelaProvaEvolucao({ consulta, pagina, mudarPagina, abrirCaso }) {
     </table></div>
     {dados.total > dados.limite && <div className="toolbar paginacao-central">
       <small>{inteiro(dados.total)} registros · página {pagina + 1} de {Math.max(1, Math.ceil(dados.total / dados.limite))}</small>
-      <button disabled={pagina === 0} onClick={() => mudarPagina(pagina - 1)}>Anterior</button>
-      <button disabled={(pagina + 1) * dados.limite >= dados.total} onClick={() => mudarPagina(pagina + 1)}>Próxima</button>
+      <button type="button" disabled={pagina === 0} onClick={() => mudarPagina(pagina - 1)}>Anterior</button>
+      <button type="button" disabled={(pagina + 1) * dados.limite >= dados.total} onClick={() => mudarPagina(pagina + 1)}>Próxima</button>
     </div>}
   </>
 }
@@ -377,10 +377,10 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
       {ev?.disponivel && (
         <section className="panel exec-strip" aria-label="Sua evolução causal">
           <small className="mix-label">Sua evolução ({semanaCurta(ev.semana_anterior)} → {semanaCurta(ev.semana_atual)}):</small>
-          <button type="button" className={'exec-strip-chip clicavel' + (abrirProva && tipoEvolucao === 'voltaram_validos' ? ' ativo' : '')} onClick={() => abrirTipoProva('voltaram_validos')}>
+          <button type="button" aria-pressed={abrirProva && tipoEvolucao === 'voltaram_validos'} className={'exec-strip-chip clicavel' + (abrirProva && tipoEvolucao === 'voltaram_validos' ? ' ativo' : '')} onClick={() => abrirTipoProva('voltaram_validos')}>
             Voltaram c/ contato válido <b>{inteiro(ev.voltaram_a_rodar)}</b>
           </button>
-          <button type="button" className={'exec-strip-chip clicavel' + (abrirProva && tipoEvolucao === 'melhoraram' ? ' ativo' : '')} onClick={() => abrirTipoProva('melhoraram')}>
+          <button type="button" aria-pressed={abrirProva && tipoEvolucao === 'melhoraram'} className={'exec-strip-chip clicavel' + (abrirProva && tipoEvolucao === 'melhoraram' ? ' ativo' : '')} onClick={() => abrirTipoProva('melhoraram')}>
             Melhoraram <b>{inteiro(ev.melhoraram)}</b>
           </button>
           <span className="exec-strip-chip">Elegíveis 45d <b>{inteiro(ev.elegiveis_credito)}</b></span>
@@ -389,10 +389,9 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
 
       {ev?.disponivel && (
         <details className="panel detalhes-admin" open={abrirProva} onToggle={e => setAbrirProva(e.currentTarget.open)}>
-          <summary>Ver prova da sua evolução ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram c/ contato válido'})</summary>
+          <summary>Ver prova da sua evolução ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram · contato válido'})</summary>
           <div className="detalhes-admin-corpo">
-            <div className="toolbar">
-              <span className="evolucao-tipo-ativo">{rotuloTipoEvolucao[tipoEvolucao]}</span>
+            <div className="toolbar visualizacao exec-prova-abas">
               {['voltaram_validos', 'melhoraram'].map(t => (
                 <button key={t} type="button" aria-pressed={tipoEvolucao === t} onClick={() => { setTipoEvolucao(t); setPaginaEvolucao(0) }}>
                   {rotuloTipoEvolucao[t]}
@@ -487,8 +486,8 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
               </table></div>
               {lista.total > lista.limite && <div className="toolbar paginacao-central">
                 <small>{inteiro(lista.total)} registros · página {pagina + 1} de {Math.max(1, Math.ceil(lista.total / lista.limite))}</small>
-                <button disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</button>
-                <button disabled={(pagina + 1) * lista.limite >= lista.total} onClick={() => setPagina(pagina + 1)}>Próxima</button>
+                <button type="button" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</button>
+                <button type="button" disabled={(pagina + 1) * lista.limite >= lista.total} onClick={() => setPagina(pagina + 1)}>Próxima</button>
               </div>}
             </>}
         </div>
@@ -623,7 +622,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
     { tipo: 'pioraram', rotulo: 'Pioraram', valor: Number(comp.pioraram || 0), cor: 'vermelho' },
     { tipo: 'saidos_risco', rotulo: 'Saíram do risco', valor: Number(comp.foram_monitoramento || 0), cor: 'azul' },
     { tipo: 'voltaram', rotulo: 'Voltaram (base)', valor: Number(comp.voltaram_a_rodar || 0), cor: 'azul' },
-    { tipo: 'voltaram_validos', rotulo: 'Voltaram c/ contato válido', valor: Number(comp.voltaram_atendidos || 0), cor: 'verde' },
+    { tipo: 'voltaram_validos', rotulo: 'Voltaram · contato válido', valor: Number(comp.voltaram_atendidos || 0), cor: 'verde' },
     { tipo: 'voltaram_organicos', rotulo: 'Voltaram (orgânicos)', valor: Number(comp.voltaram_organicos || 0), cor: 'neutro' },
   ] : []
   const maxEvolucao = Math.max(1, ...evolucaoLinhas.map(l => l.valor))
@@ -664,7 +663,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
       {editandoOcultos && <div className="exec-ocultos-box">
         <div className="exec-ocultos-topo">
           <small>Marque quem deseja <b>ocultar</b> nos cards de colaboradores abaixo:</small>
-          {ocultos.length > 0 && <button type="button" onClick={mostrarTodos}><Eye size={13} aria-hidden="true" /> Mostrar todos</button>}
+          {ocultos.length > 0 && <button type="button" onClick={mostrarTodos}><Eye size={13} strokeWidth={1.5} aria-hidden="true" /> Mostrar todos</button>}
         </div>
         <div className="exec-ocultos-lista">
           {todosColaboradores.map(p => {
@@ -684,23 +683,31 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
         <div className="exec-kpi">
           <small>Entregadores únicos</small>
           <strong>{inteiro(resumo.atendidos)}</strong>
-          <Delta atual={resumo.atendidos} anterior={resumo.atendidos_anterior} />
+          <div className="exec-kpi-rodape">
+            <Delta atual={resumo.atendidos} anterior={resumo.atendidos_anterior} />
+          </div>
         </div>
         <div className="exec-kpi">
           <small>Taxa de resposta</small>
           <strong>{Number(resumo.atendidos || 0) > 0 ? taxaRespUnicos + '%' : '—'}</strong>
-          <small className="exec-kpi-sub">{inteiro(resumo.responderam)} de {inteiro(resumo.atendidos)} únicos</small>
+          <div className="exec-kpi-rodape">
+            <small className="exec-kpi-sub">{inteiro(resumo.responderam)} de {inteiro(resumo.atendidos)} únicos</small>
+          </div>
         </div>
         <div className="exec-kpi">
-          <small>Voltaram c/ contato válido{comp?.parcial ? ' (Parcial)' : ''}</small>
+          <small>Voltaram (contato válido){comp?.parcial ? ' · Parcial' : ''}</small>
           <strong>{comp?.disponivel ? inteiro(comp.voltaram_atendidos) : '—'}</strong>
-          {comp?.disponivel && <small className="exec-kpi-sub">de {inteiro(comp.voltaram_a_rodar)} na base · {inteiro(comp.elegiveis_credito)} elegíveis</small>}
+          {comp?.disponivel && <div className="exec-kpi-rodape">
+            <small className="exec-kpi-sub">de {inteiro(comp.voltaram_a_rodar)} na base · {inteiro(comp.elegiveis_credito)} elegíveis</small>
+          </div>}
         </div>
         <div className="exec-kpi">
           <small>Tentativas de contato</small>
           <strong>{inteiro(totalTentativas)}</strong>
-          <Delta atual={totalTentativas} anterior={resumo.tentativas_anterior} />
-          <small className="exec-kpi-sub">{totalTentativas > 0 ? `${pctSemResposta}% sem resposta (tentativas)` : 'sem tentativas'}</small>
+          <div className="exec-kpi-rodape">
+            <Delta atual={totalTentativas} anterior={resumo.tentativas_anterior} />
+            <small className="exec-kpi-sub">{totalTentativas > 0 ? `${pctSemResposta}% sem resposta (tentativas)` : 'sem tentativas'}</small>
+          </div>
         </div>
       </div>
 
@@ -729,7 +736,7 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
                 : 'Evolução da base (Power BI)'}
             </h3>
             {comp?.disponivel ? <>
-              <div className="exec-barras">
+              <div className="exec-barras exec-barras-evolucao">
                 {evolucaoLinhas.map(l => {
                   const largura = Math.max(l.valor > 0 ? 3 : 0, Math.round((l.valor / maxEvolucao) * 100))
                   const ativo = abrirProva && tipoEvolucao === l.tipo
@@ -752,9 +759,9 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
 
       {comp?.disponivel && (
         <details className="panel detalhes-admin" open={abrirProva} onToggle={e => setAbrirProva(e.currentTarget.open)}>
-          <summary>Prova da evolução da base ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram c/ contato válido'})</summary>
+          <summary>Prova da evolução da base ({rotuloTipoEvolucao[tipoEvolucao] || 'Voltaram · contato válido'})</summary>
           <div className="detalhes-admin-corpo">
-            <div className="toolbar">
+            <div className="toolbar visualizacao exec-prova-abas">
               {evolucaoLinhas.map(l => (
                 <button key={l.tipo} type="button" aria-pressed={tipoEvolucao === l.tipo} onClick={() => { setTipoEvolucao(l.tipo); setPaginaEvolucao(0) }}>
                   {l.rotulo} ({inteiro(l.valor)})
@@ -807,41 +814,66 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
           <h3>Por colaborador</h3>
           <div className="toolbar">
             <span className="pill">Carteira ativa: {inteiro(colaboradoresVisiveis.reduce((s, p) => s + Number(p.ativos_total ?? p.ainda_atribuidos ?? 0), 0))} casos</span>
-            {ocultos.length > 0 && <button type="button" onClick={mostrarTodos}><Eye size={13} aria-hidden="true" /> Mostrar {ocultos.length} oculto(s)</button>}
+            {ocultos.length > 0 && <button type="button" onClick={mostrarTodos}><Eye size={13} strokeWidth={1.5} aria-hidden="true" /> Mostrar {ocultos.length} oculto(s)</button>}
           </div>
         </div>
         {!colaboradoresVisiveis.length ? <p className="sem-registro">Nenhum colaborador visível neste recorte.</p> :
-          <div className="exec-colab-grid">
-            {colaboradoresVisiveis.map(p => {
-              const ehMelhor = comp?.disponivel && p.id === melhorTaxaId
-              const selecionado = autor === p.id
-              const ativos = Number(p.ativos_total ?? p.ainda_atribuidos ?? 0)
-              const eleg = Number(p.elegiveis_credito || 0)
-              return <div key={p.id} className={'exec-colab-card' + (ehMelhor ? ' destaque-taxa' : '') + (selecionado ? ' selecionado' : '')}>
-                <button type="button" className="exec-colab-card-btn"
-                  aria-pressed={selecionado}
-                  onClick={() => setAutor(selecionado ? '' : p.id)}
-                  title={p.nome + ' — ' + inteiro(ativos) + ' casos ativos · clique para filtrar'}>
-                  <b>{primeiroNome(p.nome)}</b>
-                  <small>{inteiro(ativos)} ativos · chamou {inteiro(p.atendidos)}</small>
-                  <strong>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</strong>
-                  <span className="exec-colab-sub">
-                    {ehMelhor ? 'melhor taxa · ' : ''}{inteiro(eleg)} elegíveis{comp?.disponivel && eleg > 0 ? ` (${pct(p.voltaram_a_rodar, eleg)}%)` : ''}
-                  </span>
-                  <div className="exec-colab-metrics">
-                    <span>Resp. {Number(p.atendidos || 0) > 0 ? pct(p.responderam, p.atendidos) + '%' : '—'} · 1º {p.mediana_horas != null ? numero(p.mediana_horas) + 'h' : '—'}</span>
-                    <span>Venc. {inteiro(p.vencidos || 0)} · s/ tent. {inteiro(p.sem_tentativa || 0)}</span>
-                    <span>Melh. {inteiro(p.melhoraram || 0)}{Number(p.novos_nao_vistos || 0) > 0 ? ` · n/v ${inteiro(p.novos_nao_vistos)}` : ''}</span>
-                  </div>
-                </button>
-                <button type="button" className="exec-colab-hide" aria-label={'Ocultar ' + p.nome} title={'Ocultar ' + p.nome}
-                  onClick={() => alternarOculto(p.id)}>
-                  <EyeOff size={14} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              </div>
-            })}
-          </div>}
-        {autor && (verCarteira || gerenciar) && <div className="toolbar" style={{ marginTop: 12 }}>
+          (() => {
+            const temMediana = colaboradoresVisiveis.some(p => p.mediana_horas != null)
+            return <div className="exec-colab-grid">
+              {colaboradoresVisiveis.map(p => {
+                const ehMelhor = comp?.disponivel && p.id === melhorTaxaId
+                const selecionado = autor === p.id
+                const ativos = Number(p.ativos_total ?? p.ainda_atribuidos ?? 0)
+                const eleg = Number(p.elegiveis_credito || 0)
+                const venc = Number(p.vencidos || 0)
+                const semTent = Number(p.sem_tentativa || 0)
+                const naoVistos = Number(p.novos_nao_vistos || 0)
+                const temPendencia = venc > 0 || semTent > 0 || naoVistos > 0
+                return <div key={p.id} className={'exec-colab-card' + (ehMelhor ? ' destaque-taxa' : '') + (selecionado ? ' selecionado' : '')}>
+                  <button type="button" className="exec-colab-card-btn"
+                    aria-pressed={selecionado}
+                    onClick={() => setAutor(selecionado ? '' : p.id)}
+                    title={p.nome + ' — ' + inteiro(ativos) + ' ativos · clique para filtrar'}>
+                    <div className="exec-colab-head">
+                      <b>{primeiroNome(p.nome)}</b>
+                      {ehMelhor && <span className="badge badge-destaque">Melhor taxa</span>}
+                    </div>
+                    <span className="exec-colab-carteira">{inteiro(ativos)} ativos · {inteiro(p.atendidos)} chamados</span>
+                    <div className="exec-colab-hero">
+                      <strong>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</strong>
+                      <span>voltaram</span>
+                    </div>
+                    <span className="exec-colab-sub">
+                      {eleg > 0
+                        ? `de ${inteiro(eleg)} elegíveis${comp?.disponivel ? ` (${pct(p.voltaram_a_rodar, eleg)}%)` : ''}`
+                        : '0 elegíveis'}
+                    </span>
+                    <dl className="exec-colab-metrics">
+                      <dt>Resposta</dt>
+                      <dd>{Number(p.atendidos || 0) > 0 ? pct(p.responderam, p.atendidos) + '%' : '—'}</dd>
+                      <dt>Melhoraram</dt>
+                      <dd>{inteiro(p.melhoraram || 0)}</dd>
+                      {temMediana && <>
+                        <dt>1º contato</dt>
+                        <dd>{p.mediana_horas != null ? numero(p.mediana_horas) + 'h' : '—'}</dd>
+                      </>}
+                    </dl>
+                    {temPendencia && <div className="exec-colab-pendencias">
+                      {venc > 0 && <span className="alerta-negativo">{inteiro(venc)} {venc === 1 ? 'vencido' : 'vencidos'}</span>}
+                      {semTent > 0 && <span>{inteiro(semTent)} sem tentativa</span>}
+                      {naoVistos > 0 && <span>{inteiro(naoVistos)} {naoVistos === 1 ? 'não visto' : 'não vistos'}</span>}
+                    </div>}
+                  </button>
+                  <button type="button" className="exec-colab-hide" aria-label={'Ocultar ' + p.nome} title={'Ocultar ' + p.nome}
+                    onClick={() => alternarOculto(p.id)}>
+                    <EyeOff size={14} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                </div>
+              })}
+            </div>
+          })()}
+        {autor && (verCarteira || gerenciar) && <div className="toolbar exec-colab-acoes">
           {verCarteira && <button type="button" onClick={() => verCarteira(autor)}>Ver carteira de {primeiroNome(equipe.find(e => e.id === autor)?.nome)}</button>}
           {gerenciar && <button type="button" onClick={() => gerenciar(autor)}>Gerenciar lotes</button>}
         </div>}
@@ -875,8 +907,8 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
               </table></div>
               {listaChamados.total > listaChamados.limite && <div className="toolbar paginacao-central">
                 <small>{inteiro(listaChamados.total)} registros · página {paginaLista + 1} de {Math.max(1, Math.ceil(listaChamados.total / listaChamados.limite))}</small>
-                <button disabled={paginaLista === 0} onClick={() => setPaginaLista(paginaLista - 1)}>Anterior</button>
-                <button disabled={(paginaLista + 1) * listaChamados.limite >= listaChamados.total} onClick={() => setPaginaLista(paginaLista + 1)}>Próxima</button>
+                <button type="button" disabled={paginaLista === 0} onClick={() => setPaginaLista(paginaLista - 1)}>Anterior</button>
+                <button type="button" disabled={(paginaLista + 1) * listaChamados.limite >= listaChamados.total} onClick={() => setPaginaLista(paginaLista + 1)}>Próxima</button>
               </div>}
             </>}
         </div>
