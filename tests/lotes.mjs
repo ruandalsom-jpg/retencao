@@ -437,4 +437,21 @@ await as(liderA)
 assert.deepEqual((await query("select id from casos where id in ('RBAC-A1','RBAC-B1','RBAC-L1') order by id")).map(r=>r.id),['RBAC-A1','RBAC-L1'])
 assert.ok((await query('select resumo_operacao() r'))[0].r.semana)
 console.log('PASS: RLS otimizada com InitPlan (zero chamada por linha em casos) mantendo isolamento de equipe.')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003100_permissao_gerir_equipes.sql',repo),'utf8'))
+// Supervisor recebe equipes.gerir por padrão: pode criar/editar/excluir equipes, mas segue bloqueado em cargos/RBAC
+await as(supervisor)
+const gestaoSup=(await query('select listar_equipes_gestao() d'))[0].d
+assert.ok(gestaoSup.equipes.length>=2)
+assert.ok(!('permissoes' in gestaoSup) && !('cargos' in gestaoSup))
+const eqSup=(await query("select salvar_equipe(null,'Equipe Supervisor','Criada pelo supervisor',null,array[$1]::uuid[]) id",[colabB]))[0].id
+await query('select excluir_equipe($1)',[eqSup])
+await assert.rejects(query('select admin_listar_rbac()'),/Administrador Geral/)
+await assert.rejects(query("select salvar_cargo('x','X','','todos',array[]::text[])"),/Administrador Geral/)
+// Colaborador comum segue bloqueado
+await as(colabA)
+await assert.rejects(query('select listar_equipes_gestao()'),/gerenciar equipes/)
+await assert.rejects(query("select salvar_equipe(null,'Equipe Proibida','',null,array[]::uuid[])"),/gerenciar equipes/)
+console.log('PASS: permissão equipes.gerir (marcada por padrão em supervisor) libera apenas gestão de equipes mantendo cargos/RBAC exclusivos do Administrador Geral.')
 await db.close()

@@ -54,6 +54,7 @@ export function MenuLateral({perfil,acesso,aba,navegar,resumo,foto}) {
   const verMeuResumo=tem('resumo.proprio')??(!fallbackSup)
   const verAcessos=(tem('acessos.aprovar')||tem('acessos.gerir_papeis')||tem('acessos.desativar_reativar'))??fallbackSup
   const verRBAC=Boolean(acesso?.e_admin_geral)
+  const verEquipesGestao=!verRBAC && Boolean(tem('equipes.gerir'))
 
   const itensAcomp=[
     ...(verMeuDia?[['Meu dia',ListTodo,'Meu dia']]:[]),
@@ -67,9 +68,10 @@ export function MenuLateral({perfil,acesso,aba,navegar,resumo,foto}) {
     ...(verLotes?[['Lotes',Archive,'Histórico de lotes']]:[]),
     ...(verDashEquipe?[['Dashboard',LayoutDashboard,'Dashboard']]:verMeuResumo?[['Dashboard',LayoutDashboard,'Meu resumo']]:[]),
     ...(verAcessos?[['Acessos',ShieldCheck,'Acessos']]:[]),
+    ...(verEquipesGestao?[['Equipes',Users,'Equipes']]:[]),
     ...(verRBAC?[['Administração',Shield,'Administração']]:[]),
   ]
-  const mostrarGrupoGestao=verDistribuicao||verOrganizacao||verLotes||verDashEquipe||verAcessos||verRBAC
+  const mostrarGrupoGestao=verDistribuicao||verOrganizacao||verLotes||verDashEquipe||verAcessos||verEquipesGestao||verRBAC
   const primeiroGestao=itensGestao[0]?.[0]
 
   return <aside className={'menu-lateral'+(recolhido?' recolhido':'')}>

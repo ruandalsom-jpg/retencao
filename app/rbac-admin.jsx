@@ -32,8 +32,9 @@ function gerarSlug(nome) {
     .slice(0, 40)
 }
 
-export function PainelRBAC({ db, usuario, versaoExterna, atualizado }) {
-  const [subaba, setSubaba] = useState('cargos')
+export function PainelRBAC({ db, usuario, versaoExterna, atualizado, eAdminGeral = true, podeGerirEquipes = true }) {
+  const apenasEquipes = !eAdminGeral && podeGerirEquipes
+  const [subaba, setSubaba] = useState(apenasEquipes ? 'equipes' : 'cargos')
   const [dados, setDados] = useState(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
@@ -50,12 +51,14 @@ export function PainelRBAC({ db, usuario, versaoExterna, atualizado }) {
     let ativo = true
     setCarregando(true)
     setErro('')
-    db.rpc('admin_listar_rbac')
+    const rpc = eAdminGeral ? 'admin_listar_rbac' : 'listar_equipes_gestao'
+    const sqlHint = eAdminGeral ? 'Ativar-RBAC-e-Equipes.sql' : 'Ativar-Gerir-Equipes.sql'
+    db.rpc(rpc)
       .then(({ data, error }) => {
         if (!ativo) return
         if (error) {
           if (error.code === 'PGRST202') {
-            setErro('Execute o arquivo Ativar-RBAC-e-Equipes.sql no SQL Editor do Supabase para liberar o painel de RBAC.')
+            setErro('Execute o arquivo ' + sqlHint + ' no SQL Editor do Supabase para liberar esta área.')
           } else {
             setErro(error.message)
           }
@@ -65,13 +68,13 @@ export function PainelRBAC({ db, usuario, versaoExterna, atualizado }) {
         }
       })
       .catch(() => {
-        if (ativo) setErro('Não foi possível carregar o painel de RBAC.')
+        if (ativo) setErro(apenasEquipes ? 'Não foi possível carregar as equipes.' : 'Não foi possível carregar o painel de RBAC.')
       })
       .finally(() => {
         if (ativo) setCarregando(false)
       })
     return () => { ativo = false }
-  }, [db, versao, versaoExterna])
+  }, [db, versao, versaoExterna, eAdminGeral, apenasEquipes])
 
   function recarregar(msg) {
     if (msg) setAviso(msg)
@@ -81,28 +84,30 @@ export function PainelRBAC({ db, usuario, versaoExterna, atualizado }) {
 
   return (
     <section className="admin-workspace">
-      <div className="toolbar visualizacao admin-subabas" aria-label="Administração de RBAC e Equipes">
-        <button type="button" aria-pressed={subaba === 'cargos'} onClick={() => setSubaba('cargos')}>
-          <Shield size={15} strokeWidth={1.5} aria-hidden="true" /> Cargos e permissões
-        </button>
-        <button type="button" aria-pressed={subaba === 'equipes'} onClick={() => setSubaba('equipes')}>
-          <Users size={15} strokeWidth={1.5} aria-hidden="true" /> Equipes
-        </button>
-        <button type="button" aria-pressed={subaba === 'usuarios'} onClick={() => setSubaba('usuarios')}>
-          <Crown size={15} strokeWidth={1.5} aria-hidden="true" /> Usuários e distribuição
-        </button>
-      </div>
+      {!apenasEquipes && (
+        <div className="toolbar visualizacao admin-subabas" aria-label="Administração de RBAC e Equipes">
+          <button type="button" aria-pressed={subaba === 'cargos'} onClick={() => setSubaba('cargos')}>
+            <Shield size={15} strokeWidth={1.5} aria-hidden="true" /> Cargos e permissões
+          </button>
+          <button type="button" aria-pressed={subaba === 'equipes'} onClick={() => setSubaba('equipes')}>
+            <Users size={15} strokeWidth={1.5} aria-hidden="true" /> Equipes
+          </button>
+          <button type="button" aria-pressed={subaba === 'usuarios'} onClick={() => setSubaba('usuarios')}>
+            <Crown size={15} strokeWidth={1.5} aria-hidden="true" /> Usuários e distribuição
+          </button>
+        </div>
+      )}
 
       {erro && <p className="erro" role="alert">{erro}</p>}
       {aviso && <p className="aviso" role="status">{aviso}</p>}
 
       {carregando && !dados ? (
-        <section className="panel"><p role="status">Carregando estrutura de cargos, permissões e equipes…</p></section>
-      ) : dados && subaba === 'cargos' ? (
+        <section className="panel"><p role="status">{apenasEquipes ? 'Carregando equipes…' : 'Carregando estrutura de cargos, permissões e equipes…'}</p></section>
+      ) : dados && !apenasEquipes && subaba === 'cargos' ? (
         <GestaoCargos db={db} dados={dados} recarregar={recarregar} setErro={setErro} />
-      ) : dados && subaba === 'equipes' ? (
+      ) : dados && (apenasEquipes || subaba === 'equipes') ? (
         <GestaoEquipes db={db} dados={dados} recarregar={recarregar} setErro={setErro} />
-      ) : dados ? (
+      ) : dados && !apenasEquipes ? (
         <DistribuicaoUsuarios db={db} dados={dados} usuario={usuario} recarregar={recarregar} setErro={setErro} />
       ) : null}
     </section>
