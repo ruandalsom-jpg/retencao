@@ -172,6 +172,7 @@ function CRM({usuario,conta}) {
   const [linha,setLinha]=useState(null)
   const [modoLinha,setModoLinha]=useState('evolucao')
   const [erroLinha,setErroLinha]=useState('')
+  const [abrirDetalhesDash,setAbrirDetalhesDash]=useState(false)
   const [filtro,setFiltro]=useState('')
   const [ids,setIds]=useState([])
   const [dono,setDono]=useState('')
@@ -283,7 +284,7 @@ function CRM({usuario,conta}) {
   },[perfil,podeDashboardEquipe,podeDistribuir,versao])
   useEffect(()=>{
     if (!perfil) return
-    if(['Distribuição','Organização','Novidades','Lotes','Perfil','Meu dia','Novos entregadores','Minha equipe','Equipes','Administração'].includes(aba) || (aba==='Dashboard' && !podeDashboardEquipe)){setCarregando(false);return}
+    if(['Distribuição','Organização','Novidades','Lotes','Perfil','Meu dia','Novos entregadores','Minha equipe','Equipes','Administração'].includes(aba) || (aba==='Dashboard' && (!podeDashboardEquipe || !abrirDetalhesDash))){setCarregando(false);return}
     if(aba==='Carteira' && modoCarteira==='log'){setCarregando(false);return}
     let ativo=true
     setCarregando(true)
@@ -381,7 +382,7 @@ function CRM({usuario,conta}) {
       .catch(e=>{if(ativo)setErro(traduzirErro(e))})
       .finally(()=>{if(ativo)setCarregando(false)})
     return ()=>{ativo=false}
-  },[perfil,aba,paginas,semana,praca,filtro,versao,supervisor,escopo,recorteRetornos,visao,busca,prioridade,etapaFiltro,central.pronto,recorteLote,soNovos,soDestaque,usuario,modoCarteira,suportaAtividade])
+  },[perfil,aba,paginas,semana,praca,filtro,versao,supervisor,escopo,recorteRetornos,visao,busca,prioridade,etapaFiltro,central.pronto,recorteLote,soNovos,soDestaque,usuario,modoCarteira,suportaAtividade,abrirDetalhesDash,podeDashboardEquipe])
 
   useEffect(()=>{
     if(!perfil || aba!=='Carteira' || modoCarteira!=='log')return
@@ -401,7 +402,7 @@ function CRM({usuario,conta}) {
   },[perfil,aba,modoCarteira,logPagina,busca,logDesfecho,versao])
 
   useEffect(()=>{
-    if (!supervisor || aba!=='Dashboard') return
+    if (!supervisor || aba!=='Dashboard' || !abrirDetalhesDash) return
     let ativo=true
     setLinha(null);setErroLinha('')
     async function carregar() {
@@ -413,7 +414,7 @@ function CRM({usuario,conta}) {
         let consulta=entrada
           ? db.from('casos').select('semana_entrada,prioridade').order('id')
           : db.from('evolucao_semanal').select('semana,prioridade,casos!inner()').order('caso_id').order('semana')
-        if (semana) consulta=consulta.eq(caminho+'semana_entrada',semana)
+        if (semana) consulta=consulta.eq(entrada?'semana_entrada':'semana',semana)
         if (praca.trim()) consulta=consulta.ilike(caminho+'praca','%'+praca.trim()+'%')
         if (filtro) consulta=filtro==='livre'?consulta.is(caminho+'responsavel_id',null):consulta.eq(caminho+'responsavel_id',filtro)
         const {data,error}=await consulta.range(inicio,inicio+tamanho-1)
@@ -431,7 +432,7 @@ function CRM({usuario,conta}) {
     }
     carregar().catch(()=>{if(ativo)setErroLinha('Não foi possível carregar a evolução semanal.')})
     return ()=>{ativo=false}
-  },[supervisor,aba,semana,praca,filtro,modoLinha,versao])
+  },[supervisor,aba,semana,praca,filtro,modoLinha,versao,abrirDetalhesDash])
 
   const exibidas=colunas.filter(c=>c.aba===aba && c.visao===visao)
   function recorte() { setPaginas({});setLogPagina(0);setIds([]);setErro('');setAviso('');setDetalhe(null) }
@@ -651,7 +652,7 @@ function CRM({usuario,conta}) {
       </div>}
       {!centralAberta && carregando && exibidas.length>0 && <span className="atualizacao-discreta" role="status">Atualizando dados…</span>}
       {aba==='Perfil'?null:aba==='Administração'&&eAdminGeral?<PainelRBAC db={db} usuario={usuario} eAdminGeral={true} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Equipes'&&podeGerirEquipes?<PainelRBAC db={db} usuario={usuario} eAdminGeral={false} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Minha equipe'&&podeMinhaEquipe?<MinhaEquipe db={db} usuario={usuario} versao={versao} abrir={abrir}/>:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Organização'&&podeOrganizacao?<EspacoAdmin db={db} equipe={equipe} versao={versao} abrir={abrir} concluido={()=>reler(v=>v+1)} podeMoverMassa={podeMoverMassa} podeDemandas={podeDemandas}/>:aba==='Dashboard'&&!podeDashboardEquipe?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} abrirLog={abrirLog} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'&&podeDistribuir?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} abrirLog={abrirLog}/>:aba==='Lotes'&&podeLotes?<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} podeRemoverLote={tem('lotes.remover_historico')??supervisor}/>:<section className="panel"><p>Seu cargo não possui acesso a esta área.</p></section>) :
-      carregando && exibidas.length===0 ? <p role="status">Carregando carteira…</p> :
+      aba!=='Dashboard' && carregando && exibidas.length===0 ? <p role="status">Carregando carteira…</p> :
         aba==='Acessos' && podeAcessos ? <>{podeAprovar&&<section className="panel"><h2>Cadastros aguardando aprovação</h2>
           {pedidos.length===0 && <p>Nenhum cadastro com e-mail confirmado aguardando aprovação.</p>}
           {pedidos.map(p=><article className="toolbar" key={p.id}><span><b>{p.nome}</b><small className="block">{p.email}</small></span>
@@ -683,7 +684,7 @@ function CRM({usuario,conta}) {
             verCarteira={id=>{setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setFiltro(id);setAba('Carteira');recorte()}}
             gerenciar={id=>{navegar('Distribuição');setResponsavelGestao(id)}}
             irParaNovos={()=>navegar('Novos entregadores')}/>
-          <details className="panel detalhes-admin">
+          <details className="panel detalhes-admin" open={abrirDetalhesDash} onToggle={e=>setAbrirDetalhesDash(e.currentTarget.open)}>
             <summary>Ver detalhamento por etapa e histórico semanal de prioridades</summary>
             <div className="detalhes-admin-corpo">
               <div className="toolbar filtros-central">
@@ -697,6 +698,7 @@ function CRM({usuario,conta}) {
                 <label>Visão<select value={modoLinha} onChange={e=>setModoLinha(e.target.value)}><option value="evolucao">Evolução dos casos</option><option value="entrada">Novos casos</option></select></label>
               </div>
               <h3>Em aberto · carteira ativa{filtro && ' · '+(equipe.find(c=>c.id===filtro)?.nome||'Sem responsável')}</h3>
+              {carregando && exibidas.length===0 && <p role="status">Carregando etapas…</p>}
               <div className="cards">{exibidas.filter(c=>etapasAbertas.includes(c.etapa)).map(c=><article key={c.etapa}>
                 <small>{etapas[c.etapa]}</small><strong>{c.total}</strong>
                 <progress value={c.total} max={Math.max(1,exibidas.filter(x=>etapasAbertas.includes(x.etapa)).reduce((n,l)=>n+l.total,0))} aria-label={etapas[c.etapa]}/>

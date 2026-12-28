@@ -37,26 +37,20 @@ export function tendenciaSemanal(evolucao) {
   if (!Array.isArray(evolucao) || evolucao.length<2) return null
   const [atual,anterior]=[...evolucao].sort((a,b)=>String(b.semana||'').localeCompare(String(a.semana||'')))
   const pAtual=pesoPrioridade(atual?.prioridade), pAnterior=pesoPrioridade(anterior?.prioridade)
-  const shAtual=numeroIndicador(atual?.indicadores?.horas_online)
-  const pedAtual=numeroIndicador(atual?.indicadores?.pedidos)
-  const zerado=(shAtual===null || shAtual<=0) && (pedAtual===null || pedAtual<=0)
-  if (pAtual===4) {
-    if (zerado) return null
-    if (pAnterior!==null && pAnterior<4) return 'melhora'
-    const shAnt=numeroIndicador(anterior?.indicadores?.horas_online)
-    if (shAtual!==null && shAnt!==null && shAtual>shAnt) return 'melhora'
-    return null
-  }
+  const shAtRaw=numeroIndicador(atual?.indicadores?.horas_online)
+  const pedAtRaw=numeroIndicador(atual?.indicadores?.pedidos)
+  const shAntRaw=numeroIndicador(anterior?.indicadores?.horas_online)
+  const pedAntRaw=numeroIndicador(anterior?.indicadores?.pedidos)
+  if ((shAtRaw===null && pedAtRaw===null) || (shAntRaw===null && pedAntRaw===null)) return null
+  const shAt=shAtRaw??0, pedAt=pedAtRaw??0, shAnt=shAntRaw??0, pedAnt=pedAntRaw??0
+  const prodAt=shAt>=1.0 || pedAt>=1
+  const prodAnt=shAnt>=1.0 || pedAnt>=1
+  if (prodAnt && !prodAt) return 'piora'
   if (pAtual!==null && pAnterior!==null && pAtual!==pAnterior) {
-    if (pAtual>pAnterior) return zerado ? null : 'melhora'
+    if (pAtual>pAnterior) return prodAt ? 'melhora' : null
     return 'piora'
   }
-  for (const chave of ['horas_online','pedidos']) {
-    const vAtual=numeroIndicador(atual?.indicadores?.[chave]), vAnterior=numeroIndicador(anterior?.indicadores?.[chave])
-    if (vAtual!==null && vAnterior!==null && vAtual!==vAnterior) {
-      if (vAtual>vAnterior) return zerado ? null : 'melhora'
-      return 'piora'
-    }
-  }
+  if (prodAt && (pedAt>=pedAnt+1 || (shAt>=shAnt+1.0 && pedAt>=pedAnt))) return 'melhora'
+  if (pedAt<=pedAnt-1 || (shAt<=shAnt-1.0 && pedAt<=pedAnt)) return 'piora'
   return null
 }

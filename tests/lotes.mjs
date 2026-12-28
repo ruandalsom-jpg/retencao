@@ -772,4 +772,124 @@ assert.equal(insSaidas.saidas_automaticas.inativo_longo,1)
 assert.equal(insSaidas.saidas_automaticas.saiu_monitoramento,1)
 
 console.log('PASS: Fase 1.5 (Inativo longo 9+ sem. com proteção de tratativa, avisos consolidados, mix da distribuição, saidas_automaticas nos relatórios e atividade real do card).')
+
+// Suíte #24: Fase A+B Dashboards auditáveis (causalidade, régua material, prova nominal e filtro Equipe)
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003500_dashboards_auditaveis_v1.sql',repo),'utf8'))
+
+// 1. Overloads únicos em pg_proc (zero PGRST203)
+const overPainel=(await query("select count(*)::int n, array_agg(pronargs) args from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='painel_atendimentos'"))[0]
+assert.deepEqual(overPainel,{n:1,args:[5]},'painel_atendimentos deve ter exatamente 1 overload de 5 parâmetros')
+const overProva=(await query("select count(*)::int n, array_agg(pronargs) args from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='detalhe_evolucao_base'"))[0]
+assert.deepEqual(overProva,{n:1,args:[7]},'detalhe_evolucao_base deve ter exatamente 1 overload de 7 parâmetros')
+
+// 2. num_ptbr_opt e teve_producao_efetiva (>= 1.0h OU >= 1 pedido; vazio -> null)
+const nums=(await query("select public.num_ptbr_opt('') a, public.num_ptbr_opt('1.234,5') b, public.num_ptbr_opt('abc') c, public.teve_producao_efetiva('0.5','0') d, public.teve_producao_efetiva('1.0','0') e, public.teve_producao_efetiva('0.2','1') f, public.teve_producao_efetiva('','') g"))[0]
+assert.equal(nums.a,null)
+assert.equal(Number(nums.b),1234.5)
+assert.equal(nums.c,null)
+assert.equal(nums.d,false)
+assert.equal(nums.e,true)
+assert.equal(nums.f,true)
+assert.equal(nums.g,false)
+
+// 3. Cenário isolado em CURITIBA_DASH (W51 -> W52 fechadas)
+const mkDash=(semana,uuid,prio,sinal,horas,pedidos)=>{
+  const colunas=Array(26).fill('')
+  colunas[0]=semana; colunas[1]=uuid; colunas[2]='CURITIBA_DASH'; colunas[3]='Batel'
+  colunas[4]=sinal; colunas[5]=prio; colunas[6]=horas; colunas[8]='0'; colunas[10]=pedidos
+  return {semana,entregador_id:uuid,nome_entregador:'Driver '+uuid,praca:'CURITIBA_DASH',colunas}
+}
+// dash-mon-caiu entra em W50 como Alta para criar o caso, depois vira Monitoramento em W51 (40h/120ped) e cai em W52 (1h/2ped)
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W50',JSON.stringify([
+  mkDash('2026-W50','dash-mon-caiu','Alta','Queda critica','1.0','2'),
+])])
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W51',JSON.stringify([
+  mkDash('2026-W51','dash-valido','Alta','Queda critica','0','0'),
+  mkDash('2026-W51','dash-retro','Alta','Queda critica','0','0'),
+  mkDash('2026-W51','dash-semresp','Alta','Queda critica','0','0'),
+  mkDash('2026-W51','dash-ruido','Media','Queda moderada','2.0','5'),
+  mkDash('2026-W51','dash-contradiz','Media','Queda moderada','1.0','15'),
+  mkDash('2026-W51','dash-mon-caiu','Monitoramento','Monitoramento','40.0','120'),
+  mkDash('2026-W51','dash-min-ruido','Alta','Queda critica','0','0'),
+  mkDash('2026-W51','dash-vazio','Alta','Queda critica','',''),
+])])
+const idDash=Object.fromEntries((await query("select id,entregador_id from public.casos where entregador_id like 'dash-%'")).map(r=>[r.entregador_id,r.id]))
+assert.equal(Object.keys(idDash).length,8,'Todos os 8 casos dash-* devem existir')
+
+const eqDash=(await query("insert into public.equipes(nome,lider_id) values ('Equipe Dash',$1) returning id",[colabLife]))[0].id
+await query('insert into public.equipe_membros(equipe_id,colaborador_id) values ($1,$2)',[eqDash,colabLife])
+
+await as(supervisor)
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify(
+  Object.values(idDash).map(id=>({id,responsavel_id:null}))
+),colabLife,'Lote Dash'])
+
+await as(colabLife)
+for (const k of ['dash-valido','dash-retro','dash-ruido','dash-contradiz','dash-mon-caiu']) {
+  await query("select registrar_contato($1,'WhatsApp','Respondeu','Contato teste','manter',null,'em_contato',null)",[idDash[k]])
+}
+await query("select registrar_contato($1,'WhatsApp','Sem resposta','Nao atendeu','manter',null,'em_contato',null)",[idDash['dash-semresp']])
+
+await db.exec('reset role')
+for (const k of ['dash-valido','dash-semresp','dash-ruido','dash-contradiz','dash-mon-caiu']) {
+  await query("update public.contatos set criado_em='2026-12-18 14:00:00-03'::timestamptz where caso_id=$1",[idDash[k]])
+}
+// Retroativo: dentro da semana avaliada (2026-W52 começa em 2026-12-21)
+await query("update public.contatos set criado_em='2026-12-22 10:00:00-03'::timestamptz where caso_id=$1",[idDash['dash-retro']])
+
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W52',JSON.stringify([
+  mkDash('2026-W52','dash-valido','Media','Queda moderada','0.5','2'),
+  mkDash('2026-W52','dash-retro','Media','Queda moderada','2.0','3'),
+  mkDash('2026-W52','dash-semresp','Media','Queda moderada','1.5','0'),
+  mkDash('2026-W52','dash-ruido','Media','Queda moderada','2.1','5'),
+  mkDash('2026-W52','dash-contradiz','Media','Queda moderada','1.1','0'),
+  mkDash('2026-W52','dash-mon-caiu','Monitoramento','Monitoramento','1.0','2'),
+  mkDash('2026-W52','dash-min-ruido','Alta','Queda critica','0.2','0'),
+  mkDash('2026-W52','dash-vazio','Media','Queda moderada','2.0','5'),
+])])
+
+await as(supervisor)
+const pDash=(await query("select painel_atendimentos('2026-12-21'::date, null, 'CURITIBA_DASH', null, $1::uuid) d",[eqDash]))[0].d
+assert.ok(Array.isArray(pDash.equipes) && pDash.equipes.some(e=>e.id===eqDash),'Supervisor recebe lista de equipes')
+assert.equal(pDash.comparativo_base.voltaram_a_rodar,3,'Apenas dash-valido, dash-retro e dash-semresp bateram >=1.0h ou >=1 ped (ignora 0.2h e vazio)')
+assert.equal(pDash.comparativo_base.voltaram_atendidos,1,'Só dash-valido teve contato engajado ANTES de W52')
+assert.equal(pDash.comparativo_base.voltaram_organicos,2,'Retroativo + Sem resposta caem em orgânicos')
+assert.equal(pDash.comparativo_base.elegiveis_credito,4,'4 elegíveis (valido, ruido, contradiz, mon-caiu)')
+assert.equal(pDash.comparativo_base.pioraram,2,'dash-contradiz (15->0 ped) e dash-mon-caiu (Monitoramento sem blindagem) pioraram')
+
+const cardColab=pDash.equipe.find(e=>e.id===colabLife)
+assert.equal(cardColab.elegiveis_credito,4)
+assert.equal(cardColab.voltaram_a_rodar,1)
+assert.equal(cardColab.melhoraram,1,'Ruído +0.1h e contradição 15->0 ped NÃO contam como melhora')
+
+// Filtro de prioridade nas saídas automáticas
+const pMon=(await query("select painel_atendimentos('2026-12-21'::date, null, 'CURITIBA_DASH', 'monitoramento', null) d"))[0].d
+assert.equal(pMon.saidas_automaticas.saiu_monitoramento,1)
+const pAlta=(await query("select painel_atendimentos('2026-12-21'::date, null, 'CURITIBA_DASH', 'alta', null) d"))[0].d
+assert.equal(pAlta.saidas_automaticas.saiu_monitoramento,0,'saidas_automaticas respeita p_prioridade')
+
+// Prova nominal detalhe_evolucao_base bate 100% com o painel
+const prVol=(await query("select detalhe_evolucao_base('2026-12-21'::date, 'voltaram', null, 'CURITIBA_DASH', null, $1::uuid, 0) d",[eqDash]))[0].d
+const prVal=(await query("select detalhe_evolucao_base('2026-12-21'::date, 'voltaram_validos', null, 'CURITIBA_DASH', null, $1::uuid, 0) d",[eqDash]))[0].d
+const prOrg=(await query("select detalhe_evolucao_base('2026-12-21'::date, 'voltaram_organicos', null, 'CURITIBA_DASH', null, $1::uuid, 0) d",[eqDash]))[0].d
+const prPior=(await query("select detalhe_evolucao_base('2026-12-21'::date, 'pioraram', null, 'CURITIBA_DASH', null, $1::uuid, 0) d",[eqDash]))[0].d
+const prMelh=(await query("select detalhe_evolucao_base('2026-12-21'::date, 'melhoraram', $2::uuid, 'CURITIBA_DASH', null, $1::uuid, 0) d",[eqDash,colabLife]))[0].d
+assert.equal(prVol.total,3)
+assert.equal(prVal.total,1)
+assert.equal(prVal.itens[0].id,idDash['dash-valido'])
+assert.equal(prOrg.total,2)
+assert.equal(prPior.total,2)
+assert.equal(prMelh.total,1)
+
+// resumo_semanal_insights devolve pendencias_carteira e evolucao_pessoal
+await as(colabLife)
+const insDash=(await query("select resumo_semanal_insights('2026-12-21'::date, null, 'CURITIBA_DASH', null) d"))[0].d
+assert.ok(insDash.pendencias_carteira && insDash.pendencias_carteira.ativos>=1)
+assert.deepEqual(
+  {disp:insDash.evolucao_pessoal.disponivel,eleg:insDash.evolucao_pessoal.elegiveis_credito,volt:insDash.evolucao_pessoal.voltaram_a_rodar,melh:insDash.evolucao_pessoal.melhoraram},
+  {disp:true,eleg:4,volt:1,melh:1}
+)
+
+console.log('PASS: Fase A+B Dashboards auditáveis (causalidade estrita, régua material sem ruído/blindagem, prova nominal, filtro Equipe, pendências e evolução pessoal).')
 await db.close()
