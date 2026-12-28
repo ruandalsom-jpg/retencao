@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Crown, Users } from 'lucide-react'
-import { normalize } from './operacao.mjs'
+import { normalize, traduzirErro } from './operacao.mjs'
 import { tendenciaSemanal, rotuloSemanaBase } from './indicadores.mjs'
 
 const etapas = { novo: 'Novos casos', em_contato: 'Em contato', aguardando: 'Aguardando retorno', recuperado: 'Recuperados', encerrado: 'Encerrados' }
@@ -18,7 +18,9 @@ function Badge({ valor }) {
 export function MinhaEquipe({ db, usuario, versao, abrir }) {
   const [info, setInfo] = useState(null)
   const [carregandoInfo, setCarregandoInfo] = useState(true)
-  const [erro, setErro] = useState('')
+  const [erroInfo, setErroInfo] = useState('')
+  const [erroCasos, setErroCasos] = useState('')
+  const [recarregarCasos, setRecarregarCasos] = useState(0)
   const [membroFiltro, setMembroFiltro] = useState('')
   const [etapaFiltro, setEtapaFiltro] = useState('')
   const [prioridadeFiltro, setPrioridadeFiltro] = useState('')
@@ -33,21 +35,17 @@ export function MinhaEquipe({ db, usuario, versao, abrir }) {
   useEffect(() => {
     let ativo = true
     setCarregandoInfo(true)
-    setErro('')
+    setErroInfo('')
     db.rpc('dados_minha_equipe')
       .then(({ data, error }) => {
         if (!ativo) return
         if (error) {
-          if (error.code === 'PGRST202') {
-            setErro('Execute o arquivo Ativar-RBAC-e-Equipes.sql no SQL Editor do Supabase para liberar a aba Minha equipe.')
-          } else {
-            setErro(error.message)
-          }
+          setErroInfo(traduzirErro(error))
         } else {
           setInfo(data)
         }
       })
-      .catch(() => { if (ativo) setErro('Não foi possível carregar os dados da sua equipe.') })
+      .catch(() => { if (ativo) setErroInfo('Não foi possível carregar os dados da sua equipe.') })
       .finally(() => { if (ativo) setCarregandoInfo(false) })
     return () => { ativo = false }
   }, [db, versao])
@@ -61,6 +59,7 @@ export function MinhaEquipe({ db, usuario, versao, abrir }) {
     }
     let ativo = true
     setCarregandoCasos(true)
+    setErroCasos('')
     let q = db
       .from('casos')
       .select(camposCaso + ',evolucao_semanal(semana,prioridade,indicadores)', { count: 'exact' })
@@ -87,14 +86,21 @@ export function MinhaEquipe({ db, usuario, versao, abrir }) {
     q.range(pagina * limite, (pagina + 1) * limite - 1)
       .then(({ data, count, error }) => {
         if (!ativo) return
-        if (error) { setErro(error.message); setCasos([]); setTotal(0) }
-        else { setCasos(data || []); setTotal(count || 0) }
+        if (error) { setErroCasos(traduzirErro(error)); setCasos([]); setTotal(0) }
+        else {
+          const totalReal = count || 0
+          const ultimaPag = Math.max(0, Math.ceil(totalReal / limite) - 1)
+          setTotal(totalReal)
+          if (pagina > ultimaPag) setPagina(ultimaPag)
+          else setCasos(data || [])
+        }
       })
+      .catch(() => { if (ativo) { setErroCasos('Não foi possível carregar os casos da equipe.'); setCasos([]); setTotal(0) } })
       .finally(() => { if (ativo) setCarregandoCasos(false) })
     return () => { ativo = false }
-  }, [db, info, membroFiltro, etapaFiltro, prioridadeFiltro, pracaFiltro, busca, soAbertos, pagina, versao])
+  }, [db, info, membroFiltro, etapaFiltro, prioridadeFiltro, pracaFiltro, busca, soAbertos, pagina, versao, recarregarCasos])
 
-  if (erro) return <section className="panel"><p className="erro" role="alert">{erro}</p></section>
+  if (erroInfo) return <section className="panel"><p className="erro" role="alert">{erroInfo}</p></section>
   if (carregandoInfo) return <section className="panel"><p role="status">Carregando sua equipe…</p></section>
   if (!info?.equipe) {
     return (
@@ -114,7 +120,7 @@ export function MinhaEquipe({ db, usuario, versao, abrir }) {
       <section className="panel">
         <div className="admin-topo">
           <div>
-            <h2><Users size={18} strokeWidth={1.5} aria-hidden="true" style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />{info.equipe.nome}</h2>
+            <h2 className="titulo-icone"><Users size={18} strokeWidth={1.5} aria-hidden="true" />{info.equipe.nome}</h2>
             <p className="admin-sub">
               {info.equipe.descricao ? info.equipe.descricao + ' · ' : ''}
               Líder: <b>{info.equipe.lider_nome || 'Não definido'}</b> · {membros.length} membro(s) · {totalAtivosEquipe.toLocaleString('pt-BR')} casos abertos na equipe
@@ -136,7 +142,7 @@ export function MinhaEquipe({ db, usuario, versao, abrir }) {
               >
                 <div className="equipe-membro-topo">
                   <b>{m.nome}{m.id === usuario ? ' (você)' : ''}</b>
-                  {m.e_lider && <span className="badge badge-media"><Crown size={11} strokeWidth={1.75} aria-hidden="true" /> Líder</span>}
+                  {m.e_lider && <span className="badge badge-media"><Crown size={12} strokeWidth={1.5} aria-hidden="true" /> Líder</span>}
                 </div>
                 <small className="texto-suave">{m.cargo_nome}</small>
                 <div className="equipe-membro-nums">
@@ -157,13 +163,18 @@ export function MinhaEquipe({ db, usuario, versao, abrir }) {
           </div>
         </div>
 
-        <div className="toolbar filtros-central" style={{ marginBottom: 12 }}>
+        <div className="toolbar filtros-central espaco-abaixo-12">
           <label>Buscar<input value={busca} placeholder="Caso, nome, UUID ou motivo" onChange={e => { setBusca(e.target.value); setPagina(0) }} /></label>
           <label>Membro<select value={membroFiltro} onChange={e => { setMembroFiltro(e.target.value); setPagina(0) }}>
             <option value="">Todos da equipe</option>
             {membros.map(m => <option key={m.id} value={m.id}>{m.nome}{m.e_lider ? ' (Líder)' : ''}</option>)}
           </select></label>
-          <label>Etapa<select value={etapaFiltro} onChange={e => { setEtapaFiltro(e.target.value); setPagina(0) }}>
+          <label>Etapa<select value={etapaFiltro} onChange={e => {
+            const prox = e.target.value
+            setEtapaFiltro(prox)
+            if (prox === 'recuperado' || prox === 'encerrado') setSoAbertos(false)
+            setPagina(0)
+          }}>
             <option value="">Todas</option>
             {Object.entries(etapas).map(([id, rot]) => <option key={id} value={id}>{rot}</option>)}
           </select></label>
@@ -172,14 +183,19 @@ export function MinhaEquipe({ db, usuario, versao, abrir }) {
             {['Alta', 'Média', 'Reativação', 'Monitoramento'].map(p => <option key={p}>{p}</option>)}
           </select></label>
           <label>Praça<input value={pracaFiltro} placeholder="Todas" onChange={e => { setPracaFiltro(e.target.value); setPagina(0) }} /></label>
-          <label className="filtro-novos" style={{ alignSelf: 'center', marginTop: 18 }}>
+          <label className="filtro-check-inline">
             <input type="checkbox" checked={soAbertos} onChange={e => { setSoAbertos(e.target.checked); setPagina(0) }} />
             Apenas abertos
           </label>
           <button type="button" onClick={() => { setBusca(''); setMembroFiltro(''); setEtapaFiltro(''); setPrioridadeFiltro(''); setPracaFiltro(''); setSoAbertos(true); setPagina(0) }}>Limpar filtros</button>
         </div>
 
-        {carregandoCasos && !casos.length ? (
+        {erroCasos ? (
+          <div className="estado-vazio">
+            <p className="erro" role="alert">{erroCasos}</p>
+            <button type="button" onClick={() => setRecarregarCasos(v => v + 1)}>Tentar novamente</button>
+          </div>
+        ) : carregandoCasos && !casos.length ? (
           <p role="status">Carregando casos da equipe…</p>
         ) : !casos.length ? (
           <p className="sem-registro">Nenhum caso encontrado para este filtro.</p>

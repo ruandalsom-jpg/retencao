@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Avatar } from './perfil'
-import { Columns3, CalendarClock, Bell, UsersRound, Archive, LayoutDashboard, ShieldCheck, PanelLeftClose, PanelLeftOpen, ListTodo, UserPlus, ClipboardList, Users, Shield } from 'lucide-react'
+import { Columns3, CalendarClock, Bell, UsersRound, Archive, LayoutDashboard, ShieldCheck, PanelLeftClose, PanelLeftOpen, ListTodo, UserPlus, ClipboardList, Users, SlidersHorizontal } from 'lucide-react'
+import { traduzirErro } from './operacao.mjs'
+import { DialogoConfirmacao } from './confirmacao'
 
 const campos='id,entregador_id,motivo,prioridade,prioridade_atual,semana_entrada,ultima_semana,praca,responsavel_id,aberto,etapa,proximo_contato,atribuido_em,visto_em,nome_entregador:dados_origem->>NomeDriver'
 const motivosPadrao=['Queda critica','Inatividade recente','Inatividade recorrente','Queda moderada','Inatividade prolongada','Em recuperacao','Historico insuficiente','Monitoramento']
@@ -69,14 +71,17 @@ export function MenuLateral({perfil,acesso,aba,navegar,resumo,foto}) {
     ...(verDashEquipe?[['Dashboard',LayoutDashboard,'Dashboard']]:verMeuResumo?[['Dashboard',LayoutDashboard,'Meu resumo']]:[]),
     ...(verAcessos?[['Acessos',ShieldCheck,'Acessos']]:[]),
     ...(verEquipesGestao?[['Equipes',Users,'Equipes']]:[]),
-    ...(verRBAC?[['Administração',Shield,'Administração']]:[]),
+    ...(verRBAC?[['Administração',SlidersHorizontal,'Administração']]:[]),
   ]
   const mostrarGrupoGestao=verDistribuicao||verOrganizacao||verLotes||verDashEquipe||verAcessos||verEquipesGestao||verRBAC
   const primeiroGestao=itensGestao[0]?.[0]
 
   return <aside className={'menu-lateral'+(recolhido?' recolhido':'')}>
-    <div className="menu-marca"><span className="logo-sistema"><img src="/logo.png" alt="Logo CR"/></span><div className="menu-texto"><b>Retenção de Frota</b><small>Operação e relacionamento</small></div></div>
-    <button className="recolher-menu" onClick={()=>setRecolhido(!recolhido)} aria-label={recolhido?'Expandir menu':'Recolher menu'} aria-expanded={!recolhido}>{recolhido?<PanelLeftOpen size={16} strokeWidth={1.5}/>:<PanelLeftClose size={16} strokeWidth={1.5}/>}</button>
+    <div className="menu-marca">
+      <span className="logo-sistema"><img src="/logo.png" alt="Logo CR"/></span>
+      <div className="menu-texto"><b>Retenção de Frota</b><small>Operação e relacionamento</small></div>
+      <button className="recolher-menu" onClick={()=>setRecolhido(!recolhido)} aria-label={recolhido?'Expandir menu':'Recolher menu'} aria-expanded={!recolhido}>{recolhido?<PanelLeftOpen size={16} strokeWidth={1.5} aria-hidden="true"/>:<PanelLeftClose size={16} strokeWidth={1.5} aria-hidden="true"/>}</button>
+    </div>
     <nav aria-label="Navegação principal">
       <small className="menu-grupo menu-texto">Acompanhamento</small>
       {[...itensAcomp,...itensGestao].map(([id,Icone,nome,numero])=><div key={id}>
@@ -147,13 +152,10 @@ export function Distribuicao({db,abrir,concluido,responsavelInicial}) {
       const {error}=revisao.remover
         ? await db.rpc('remover_atribuicoes',{p_casos:casos})
         : await db.rpc('distribuir_lote',{p_casos:casos,p_responsavel:revisao.destino,p_titulo:revisao.titulo})
-      if(error){
-        if(revisao.remover && error.code==='PGRST202')throw Error('Execute a migração de remoção no Supabase para liberar esta ação.')
-        throw error
-      }
+      if(error)throw error
       setAviso(revisao.remover?'Casos devolvidos à fila sem responsável.':'Lote enviado para '+revisao.nome+'.')
       setSelecionados([]);setRevisao(null);setTitulo('');setVersao(v=>v+1);concluido()
-    }catch(e){setErro(e.message);setRevisao(null);setSelecionados([]);setVersao(v=>v+1)}finally{trava.current=false;setSalvando(false)}
+    }catch(e){setErro(traduzirErro(e));setRevisao(null);setSelecionados([]);setVersao(v=>v+1)}finally{trava.current=false;setSalvando(false)}
   }
   return <section className="distribuicao-central">
     <div className="cards"><article><small>Casos no recorte</small><strong>{carregando?'…':n(total)}</strong></article><article><small>Selecionados neste lote</small><strong>{selecionados.length}<small>de até 50</small></strong></article><article><small>Carteira do destinatário</small><strong>{colaborador?n(colaborador.ativos):'—'}{colaborador&&<small>ativos · {n(colaborador.retornos)} retornos até hoje</small>}</strong></article></div>
@@ -227,26 +229,20 @@ export function Novidades({db,tick,atualizar,abrirRecorte}) {
     setOcupado(true);setErro('');setAviso('')
     try{
       const {error}=await db.rpc('remover_novidade',{p_id:item.id})
-      if(error){
-        if(error.code==='PGRST202')throw Error('Execute o SQL Ativar-Remocao-de-Novidades.sql no Supabase para liberar a remoção.')
-        throw error
-      }
+      if(error)throw error
       setDados(lista=>lista.filter(x=>x.id!==item.id))
       setAviso('Notificação removida.')
       atualizar()
-    }catch(e){setErro(e.message||'Não foi possível remover a notificação.')}finally{setOcupado(false)}
+    }catch(e){setErro(traduzirErro(e,'Não foi possível remover a notificação.'))}finally{setOcupado(false)}
   }
   async function limparLidas(){
     setOcupado(true);setErro('');setAviso('')
     try{
       const {data,error}=await db.rpc('limpar_novidades_lidas')
-      if(error){
-        if(error.code==='PGRST202')throw Error('Execute o SQL Ativar-Remocao-de-Novidades.sql no Supabase para liberar a limpeza.')
-        throw error
-      }
+      if(error)throw error
       setAviso(data?n(data)+' notificação(ões) lida(s) removida(s).':'Nenhuma notificação lida para remover.')
       atualizar()
-    }catch(e){setErro(e.message||'Não foi possível limpar as notificações.')}finally{setOcupado(false)}
+    }catch(e){setErro(traduzirErro(e,'Não foi possível limpar as notificações.'))}finally{setOcupado(false)}
   }
   return <section><div className="toolbar"><p>Novos lotes e atualizações semanais da sua carteira.</p><button onClick={atualizar}>Atualizar</button>{remocaoAtiva&&dados.some(d=>d.lida_em)&&<button disabled={ocupado||carregando} onClick={limparLidas}>Limpar lidas</button>}</div>{erro&&<p className="erro" role="alert">{erro}</p>}{aviso&&<p className="aviso" role="status">{aviso}</p>}
     {carregando&&!dados.length?<p role="status">Carregando notificações…</p>:!dados.length&&<section className="panel">Nenhuma notificação por enquanto. Os próximos lotes e importações aparecerão aqui.</section>}
@@ -281,7 +277,7 @@ function semanasLote() {
   })
 }
 
-export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
+export function HistoricoLotes({db,tick,atualizar,abrirRecorte,podeRemoverLote=true}) {
   const [dados,setDados]=useState([]),[erro,setErro]=useState(''),[pagina,setPagina]=useState(0),[total,setTotal]=useState(0),[carregando,setCarregando]=useState(true)
   const [versao,setVersao]=useState(0)
   const [removendo,setRemovendo]=useState(false)
@@ -306,6 +302,7 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
   useEffect(()=>{
     let ativo=true
     setCarregando(true)
+    setErro('')
     const semObj=semanas.find(s=>s.inicio===filtroSemana)
     const consultar=filtrar=>{
       let busca=db.from('lotes_distribuicao').select('*,autor:colaboradores!supervisor_id(nome),destino:colaboradores!responsavel_id(nome),lote_itens(ultima_semana)',{count:'exact'})
@@ -328,7 +325,7 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
       setTotal(resultado.count)
       if(pagina>0&&pagina*20>=resultado.count)setPagina(Math.max(0,Math.ceil(resultado.count/20)-1))
     }
-    carregar().catch(e=>{if(ativo)setErro(e.message||'Não foi possível consultar os lotes.')})
+    carregar().catch(e=>{if(ativo)setErro(traduzirErro(e,'Não foi possível consultar os lotes.'))})
       .finally(()=>{if(ativo)setCarregando(false)})
     return()=>{ativo=false}
   },[db,tick,pagina,versao,filtroDestino,filtroAutor,filtroSemana])
@@ -345,20 +342,20 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
       setAviso('Lote removido do histórico e notificado ao destinatário.')
       setVersao(v=>v+1)
       atualizar?.()
-    }catch(e){setErro(e.message||'Não foi possível remover o lote.')}
+    }catch(e){setErro(traduzirErro(e,'Não foi possível remover o lote.'))}
     finally{setRemovendo(false)}
   }
   const colaboradores=pessoas
   const gestores=pessoas
   return <section className="panel"><h2>Histórico de distribuição</h2>{erro&&<p className="erro" role="alert">{erro}</p>}{aviso&&<p className="aviso" role="status">{aviso}</p>}
-    <div className="toolbar filtros-central" style={{marginBottom:16}}>
+    <div className="toolbar filtros-central espaco-abaixo-16">
       <label>Colaborador<select value={filtroDestino} onChange={e=>{setFiltroDestino(e.target.value);setPagina(0)}}><option value="">Todos</option>{colaboradores.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
       <label>Distribuído por<select value={filtroAutor} onChange={e=>{setFiltroAutor(e.target.value);setPagina(0)}}><option value="">Todos</option>{gestores.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
       <label>Semana<select value={filtroSemana} onChange={e=>{setFiltroSemana(e.target.value);setPagina(0)}}><option value="">Todas</option>{semanas.map(s=><option key={s.inicio} value={s.inicio}>{s.rotulo}</option>)}</select></label>
       {(filtroDestino||filtroAutor||filtroSemana)&&<button type="button" onClick={()=>{setFiltroDestino('');setFiltroAutor('');setFiltroSemana('');setPagina(0)}}>Limpar filtros</button>}
     </div>
-    {!carregando&&!remocaoAtiva&&!erro&&<p>Ative a remoção do histórico no Supabase para liberar a opção.</p>}
-    <div className="table"><table><thead><tr>{['Lote','Destinatário','Casos','Semanas','Distribuído por','Data','Ação'].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{dados.map(l=><tr key={l.id}><td>{l.titulo}</td><td>{l.destino?.nome||'—'}</td><td>{l.quantidade}</td><td>{[...new Set(l.lote_itens.map(i=>i.ultima_semana))].sort().join(', ')}</td><td>{l.autor?.nome||'—'}</td><td>{dataHora(l.criado_em)}</td><td><button onClick={()=>abrirRecorte({tipo:'lote',id:l.id,titulo:l.titulo})}>Abrir lote</button> {remocaoAtiva&&<button disabled={removendo||carregando} onClick={()=>setLoteSelecionado(l)}>Remover do histórico</button>}</td></tr>)}</tbody></table></div>
+    {!carregando&&!remocaoAtiva&&!erro&&<p>A remoção do histórico ainda não está disponível neste ambiente.</p>}
+    <div className="table"><table><thead><tr>{['Lote','Destinatário','Casos','Semanas','Distribuído por','Data','Ação'].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{dados.map(l=><tr key={l.id}><td>{l.titulo}</td><td>{l.destino?.nome||'—'}</td><td>{l.quantidade}</td><td>{[...new Set((l.lote_itens||[]).map(i=>i.ultima_semana).filter(Boolean))].sort().join(', ')||'—'}</td><td>{l.autor?.nome||'—'}</td><td>{dataHora(l.criado_em)}</td><td><button onClick={()=>abrirRecorte({tipo:'lote',id:l.id,titulo:l.titulo})}>Abrir lote</button> {remocaoAtiva&&podeRemoverLote&&<button disabled={removendo||carregando} onClick={()=>setLoteSelecionado(l)}>Remover do histórico</button>}</td></tr>)}</tbody></table></div>
     {!carregando&&!dados.length&&<p>Nenhum lote no histórico.</p>}<Paginas pagina={pagina} total={total} ocupado={carregando||removendo} mudar={setPagina}/>
     <dialog ref={dialogo} className="confirmacao-lote" aria-labelledby="confirmar-remocao-lote"
       aria-describedby="descricao-remocao-lote" onCancel={e=>{e.preventDefault();setLoteSelecionado(null)}}>
@@ -388,6 +385,8 @@ export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,oc
   const [verRemovidos,setVerRemovidos]=useState(false)
   const [suportaRemocao,setSuportaRemocao]=useState(true)
   const [alvoRemocao,setAlvoRemocao]=useState(null)
+  const [alvoCargo,setAlvoCargo]=useState(null)
+  const [alvoReativar,setAlvoReativar]=useState(null)
   const [liberarCasos,setLiberarCasos]=useState(true)
   const dialogo=useRef(null)
 
@@ -421,7 +420,7 @@ export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,oc
         setSuportaRemocao(true)
       }
       if(!ativo)return
-      if(res.error){setErro(res.error.message);return}
+      if(res.error){setErro(traduzirErro(res.error));return}
       setLista(res.data||[])
       setTotal(res.count||0)
       if(pagina>0&&pagina*limite>=(res.count||0))setPagina(Math.max(0,Math.ceil((res.count||0)/limite)-1))
@@ -437,7 +436,7 @@ export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,oc
   return <section className="panel">
     <div className="admin-topo">
       <h2>{verRemovidos?'Contas removidas':'Usuários aprovados'}</h2>
-      {suportaRemocao && <div className="toolbar visualizacao" style={{marginBottom:0}}>
+      {suportaRemocao && <div className="toolbar visualizacao sem-margem-baixo">
         <button type="button" aria-pressed={!verRemovidos} onClick={()=>{setVerRemovidos(false);setPagina(0)}}>Ativos</button>
         <button type="button" aria-pressed={verRemovidos} onClick={()=>{setVerRemovidos(true);setPagina(0)}}>Removidos</button>
       </div>}
@@ -454,20 +453,38 @@ export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,oc
           onChange={e=>{
             const papel=e.target.value
             const rotulo=mapaCargos[papel]||papel
-            if(confirm('Alterar o cargo de '+p.nome+' para '+rotulo+'?'))alterar(p,papel)
+            setAlvoCargo({pessoa:p,papel,rotulo})
           }}>{opcoesSelect.map(c=><option key={c.codigo} value={c.codigo}>{c.nome}</option>)}</select>}
       </td>{suportaRemocao&&podeDesativar&&<td>
         {verRemovidos
-          ? <div className="toolbar"><small>{dataHora(p.desativado_em)}</small><button type="button" disabled={ocupado||carregando||bloqueadoAdmin} onClick={()=>{if(confirm('Reativar o acesso de '+p.nome+'?'))reativar?.(p)}}>Reativar acesso</button></div>
+          ? <div className="toolbar"><small>{dataHora(p.desativado_em)}</small><button type="button" disabled={ocupado||carregando||bloqueadoAdmin} onClick={()=>setAlvoReativar(p)}>Reativar acesso</button></div>
           : p.id!==usuario && !bloqueadoAdmin && <button type="button" disabled={ocupado||carregando} onClick={()=>{setLiberarCasos(true);setAlvoRemocao(p)}}>Remover conta</button>}
       </td>}</tr>})}</tbody>
     </table></div>
     <Paginas pagina={pagina} total={total} limite={limite} mudar={setPagina} ocupado={ocupado||carregando}/>
+    <DialogoConfirmacao
+      aberto={!!alvoCargo}
+      titulo="Alterar cargo"
+      descricao={alvoCargo ? 'Alterar o cargo de '+alvoCargo.pessoa.nome+' para '+alvoCargo.rotulo+'?' : ''}
+      textoConfirmar="Confirmar alteração"
+      ocupado={ocupado}
+      onCancelar={()=>setAlvoCargo(null)}
+      onConfirmar={()=>{const item=alvoCargo;setAlvoCargo(null);alterar(item.pessoa,item.papel)}}
+    />
+    <DialogoConfirmacao
+      aberto={!!alvoReativar}
+      titulo="Reativar acesso"
+      descricao={alvoReativar ? 'Reativar o acesso de '+alvoReativar.nome+'?' : ''}
+      textoConfirmar="Reativar conta"
+      ocupado={ocupado}
+      onCancelar={()=>setAlvoReativar(null)}
+      onConfirmar={()=>{const p=alvoReativar;setAlvoReativar(null);reativar?.(p)}}
+    />
     <dialog ref={dialogo} className="confirmacao-lote" aria-labelledby="confirmar-remocao-conta"
       onCancel={e=>{e.preventDefault();setAlvoRemocao(null)}}>
       <h2 id="confirmar-remocao-conta">Remover conta de {alvoRemocao?.nome}?</h2>
       <p>O acesso ao sistema será bloqueado imediatamente. Todo o histórico de atendimentos e lotes será preservado.</p>
-      <label className="filtro-novos" style={{marginBottom:16}}>
+      <label className="filtro-novos espaco-abaixo-16">
         <input type="checkbox" checked={liberarCasos} onChange={e=>setLiberarCasos(e.target.checked)}/>
         Devolver casos abertos deste colaborador para Sem responsável
       </label>

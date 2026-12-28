@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { PhoneCall, MessageCircle, TrendingUp, ArrowUpRight, ArrowDownRight, Tag, UserPlus, ListFilter, EyeOff, Eye, X, Copy, Check } from 'lucide-react'
-import { hoje } from './operacao.mjs'
+import { hoje, traduzirErro } from './operacao.mjs'
 import { eSemanaParcial } from './indicadores.mjs'
 
 function segundaFeira(data) {
@@ -74,10 +74,10 @@ function BlocoInsightsTopicos({ db, semana, rotuloSemana, autor, versao, modoCol
   }, versao)
 
   if (insightsRes?.erro) {
-    if (/Ative o painel|PGRST202/i.test(insightsRes.erro)) {
+    if (/ainda não foi ativado|PGRST202/i.test(insightsRes.erro)) {
       return <section className="panel">
         <h2>Insights da semana por tópicos e lista de chamados</h2>
-        <p className="admin-sub">Execute o arquivo <code>Ativar-Resumo-Semanal-Topicos.sql</code> no SQL Editor do Supabase para liberar os insights por tópico, a visão individual do colaborador e a lista de chamados (Retenção + Novos cadastros).</p>
+        <p className="admin-sub">Este recurso ainda não foi ativado no banco de dados. Peça ao administrador para concluir a atualização no Supabase.</p>
       </section>
     }
     return <p className="erro" role="alert">{insightsRes.erro}</p>
@@ -430,7 +430,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso }) {
                   <span className="colab-col-rotulo">{d.rotulo}</span>
                 </div>
               })}
-            </div> : <p className="sem-registro">Rode Ativar-Resumo-Colaborador-Graficos.sql no Supabase para liberar o gráfico diário.</p>}
+            </div> : <p className="sem-registro">O gráfico de ritmo diário ainda não está disponível neste ambiente.</p>}
           </div>
 
           <div>
@@ -510,9 +510,7 @@ function useConsulta(db, nome, parametros, versao) {
         if (error) throw error
         if (ativo) setEstado({ chave, versao, dados: data })
       } catch (erro) {
-        if (ativo) setEstado({ chave, versao, erro: erro.code === 'PGRST202'
-          ? 'Ative o painel de atendimentos no Supabase para liberar esta tela.'
-          : erro.message || 'Não foi possível consultar os atendimentos.' })
+        if (ativo) setEstado({ chave, versao, erro: traduzirErro(erro, 'Não foi possível consultar os atendimentos.') })
       }
     }
     carregar()
@@ -834,16 +832,20 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
               const ehMelhor = comp?.disponivel && p.id === melhorTaxaId
               const selecionado = autor === p.id
               const ativos = Number(p.ativos_total ?? p.ainda_atribuidos ?? 0)
-              return <div key={p.id} className={'exec-colab-card' + (ehMelhor ? ' destaque-taxa' : '') + (selecionado ? ' selecionado' : '')}
-                onClick={() => setAutor(selecionado ? '' : p.id)} title={p.nome + ' — ' + inteiro(ativos) + ' casos na carteira · clique para filtrar'}>
-                <button type="button" className="exec-colab-hide" aria-label={'Ocultar ' + p.nome} title={'Ocultar ' + p.nome}
-                  onClick={e => { e.stopPropagation(); alternarOculto(p.id) }}>
-                  <EyeOff size={13}/>
+              return <div key={p.id} className={'exec-colab-card' + (ehMelhor ? ' destaque-taxa' : '') + (selecionado ? ' selecionado' : '')}>
+                <button type="button" className="exec-colab-card-btn"
+                  aria-pressed={selecionado}
+                  onClick={() => setAutor(selecionado ? '' : p.id)}
+                  title={p.nome + ' — ' + inteiro(ativos) + ' casos na carteira · clique para filtrar'}>
+                  <b>{primeiroNome(p.nome)}</b>
+                  <small>{inteiro(ativos)} na carteira · chamou {inteiro(p.atendidos)}</small>
+                  <strong>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</strong>
+                  <span className="exec-colab-sub">{ehMelhor ? 'voltaram · melhor taxa' : 'voltaram'}</span>
                 </button>
-                <b>{primeiroNome(p.nome)}</b>
-                <small>{inteiro(ativos)} na carteira · chamou {inteiro(p.atendidos)}</small>
-                <strong>{comp?.disponivel ? inteiro(p.voltaram_a_rodar) : '—'}</strong>
-                <span className="exec-colab-sub">{ehMelhor ? 'voltaram · melhor taxa' : 'voltaram'}</span>
+                <button type="button" className="exec-colab-hide" aria-label={'Ocultar ' + p.nome} title={'Ocultar ' + p.nome}
+                  onClick={() => alternarOculto(p.id)}>
+                  <EyeOff size={14} strokeWidth={1.5} aria-hidden="true"/>
+                </button>
               </div>
             })}
           </div>}

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Crown, Edit3, Plus, Shield, Trash2, Users } from 'lucide-react'
-import { normalize } from './operacao.mjs'
+import { normalize, traduzirErro } from './operacao.mjs'
+import { DialogoConfirmacao } from './confirmacao'
 
 const escopos = [
   {
@@ -52,16 +53,11 @@ export function PainelRBAC({ db, usuario, versaoExterna, atualizado, eAdminGeral
     setCarregando(true)
     setErro('')
     const rpc = eAdminGeral ? 'admin_listar_rbac' : 'listar_equipes_gestao'
-    const sqlHint = eAdminGeral ? 'Ativar-RBAC-e-Equipes.sql' : 'Ativar-Gerir-Equipes.sql'
     db.rpc(rpc)
       .then(({ data, error }) => {
         if (!ativo) return
         if (error) {
-          if (error.code === 'PGRST202') {
-            setErro('Execute o arquivo ' + sqlHint + ' no SQL Editor do Supabase para liberar esta área.')
-          } else {
-            setErro(error.message)
-          }
+          setErro(traduzirErro(error))
           setDados(null)
         } else {
           setDados(data)
@@ -123,6 +119,7 @@ function GestaoCargos({ db, dados, recarregar, setErro }) {
   const [escopo, setEscopo] = useState('proprios')
   const [selecionadas, setSelecionadas] = useState([])
   const [salvando, setSalvando] = useState(false)
+  const [cargoExcluir, setCargoExcluir] = useState(null)
 
   const grupos = useMemo(() => {
     const mapa = new Map()
@@ -196,15 +193,16 @@ function GestaoCargos({ db, dados, recarregar, setErro }) {
       setEditando(null)
       recarregar(editando.novo ? 'Cargo criado com sucesso.' : 'Cargo atualizado.')
     } catch (err) {
-      setErro(err.message)
+      setErro(traduzirErro(err))
     } finally {
       setSalvando(false)
     }
   }
 
-  async function excluir(cargo) {
-    if (salvando) return
-    if (!confirm('Excluir o cargo "' + cargo.nome + '"? Esta ação não pode ser desfeita.')) return
+  async function confirmarExclusao() {
+    const cargo = cargoExcluir
+    if (!cargo || salvando) return
+    setCargoExcluir(null)
     setSalvando(true)
     setErro('')
     try {
@@ -213,7 +211,7 @@ function GestaoCargos({ db, dados, recarregar, setErro }) {
       if (editando?.codigo === cargo.codigo) setEditando(null)
       recarregar('Cargo excluído.')
     } catch (err) {
-      setErro(err.message)
+      setErro(traduzirErro(err))
     } finally {
       setSalvando(false)
     }
@@ -251,15 +249,16 @@ function GestaoCargos({ db, dados, recarregar, setErro }) {
               <div className="rbac-card-meta">
                 <span>{(c.permissoes || []).length} permissões</span>
                 <span>{Number(c.total_usuarios || 0).toLocaleString('pt-BR')} usuário(s)</span>
+                {Number(c.total_usuarios_inativos || 0) > 0 && <span>{Number(c.total_usuarios_inativos).toLocaleString('pt-BR')} inativo(s)</span>}
               </div>
               <div className="toolbar">
                 <button type="button" onClick={() => iniciarEdicao(c)}>
                   <Edit3 size={14} strokeWidth={1.5} aria-hidden="true" /> Editar permissões
                 </button>
                 {!c.sistema && (
-                  <button type="button" disabled={salvando || c.total_usuarios > 0}
-                    title={c.total_usuarios > 0 ? 'Reatribua os usuários antes de excluir' : 'Excluir cargo'}
-                    onClick={() => excluir(c)}>
+                  <button type="button" disabled={salvando || c.total_usuarios > 0 || Number(c.total_usuarios_inativos || 0) > 0}
+                    title={c.total_usuarios > 0 ? 'Reatribua os usuários antes de excluir' : Number(c.total_usuarios_inativos || 0) > 0 ? 'Há contas removidas vinculadas a este cargo' : 'Excluir cargo'}
+                    onClick={() => setCargoExcluir(c)}>
                     <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" /> Excluir
                   </button>
                 )}
@@ -388,6 +387,16 @@ function GestaoCargos({ db, dados, recarregar, setErro }) {
           </form>
         </section>
       )}
+      <DialogoConfirmacao
+        aberto={!!cargoExcluir}
+        titulo="Excluir cargo"
+        descricao={cargoExcluir ? 'Excluir o cargo "' + cargoExcluir.nome + '"? Esta ação não pode ser desfeita.' : ''}
+        textoConfirmar="Excluir cargo"
+        perigo
+        ocupado={salvando}
+        onCancelar={() => setCargoExcluir(null)}
+        onConfirmar={confirmarExclusao}
+      />
     </div>
   )
 }
@@ -400,6 +409,7 @@ function GestaoEquipes({ db, dados, recarregar, setErro }) {
   const [membros, setMembros] = useState([])
   const [buscaMembro, setBuscaMembro] = useState('')
   const [salvando, setSalvando] = useState(false)
+  const [equipeExcluir, setEquipeExcluir] = useState(null)
 
   const ativos = useMemo(() => (dados.colaboradores || []).filter(c => c.ativo), [dados.colaboradores])
   const filtrados = useMemo(() => {
@@ -451,15 +461,16 @@ function GestaoEquipes({ db, dados, recarregar, setErro }) {
       setEditando(null)
       recarregar(editando.novo ? 'Equipe criada com sucesso.' : 'Equipe atualizada.')
     } catch (err) {
-      setErro(err.message)
+      setErro(traduzirErro(err))
     } finally {
       setSalvando(false)
     }
   }
 
-  async function excluir(eq) {
-    if (salvando) return
-    if (!confirm('Excluir a equipe "' + eq.nome + '"? Os usuários e casos continuam intactos, apenas ficarão sem equipe.')) return
+  async function confirmarExclusaoEquipe() {
+    const eq = equipeExcluir
+    if (!eq || salvando) return
+    setEquipeExcluir(null)
     setSalvando(true)
     setErro('')
     try {
@@ -468,7 +479,7 @@ function GestaoEquipes({ db, dados, recarregar, setErro }) {
       if (editando?.id === eq.id) setEditando(null)
       recarregar('Equipe excluída.')
     } catch (err) {
-      setErro(err.message)
+      setErro(traduzirErro(err))
     } finally {
       setSalvando(false)
     }
@@ -505,7 +516,7 @@ function GestaoEquipes({ db, dados, recarregar, setErro }) {
                 {eq.descricao && <p className="rbac-desc">{eq.descricao}</p>}
                 <div className="rbac-membros-chips">
                   {(eq.membros || []).map(m => (
-                    <span key={m.id} className={'kanban-tag' + (m.e_lider ? ' badge-media' : '')}>
+                    <span key={m.id} className={m.e_lider ? 'badge badge-media' : 'kanban-tag'}>
                       {m.e_lider ? 'Líder · ' : ''}{m.nome}
                     </span>
                   ))}
@@ -517,7 +528,7 @@ function GestaoEquipes({ db, dados, recarregar, setErro }) {
                   <button type="button" onClick={() => editarEquipe(eq)}>
                     <Edit3 size={14} strokeWidth={1.5} aria-hidden="true" /> Editar equipe
                   </button>
-                  <button type="button" disabled={salvando} onClick={() => excluir(eq)}>
+                  <button type="button" disabled={salvando} onClick={() => setEquipeExcluir(eq)}>
                     <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" /> Excluir
                   </button>
                 </div>
@@ -570,7 +581,7 @@ function GestaoEquipes({ db, dados, recarregar, setErro }) {
                   value={buscaMembro}
                   placeholder="Filtrar pessoa ou cargo…"
                   onChange={e => setBuscaMembro(e.target.value)}
-                  style={{ maxWidth: 240 }}
+                  className="input-max-240"
                 />
               </div>
               <div className="rbac-lista-perm">
@@ -582,7 +593,7 @@ function GestaoEquipes({ db, dados, recarregar, setErro }) {
                     <label key={c.id} className={'rbac-perm-item' + (marcado ? ' marcado' : '') + (eLider ? ' travado' : '')}>
                       <input type="checkbox" checked={marcado} disabled={eLider} onChange={() => alternarMembro(c.id)} />
                       <span>
-                        <b>{c.nome} {eLider && <small className="badge badge-media">Líder</small>}</b>
+                        <b>{c.nome} {eLider && <span className="badge badge-media">Líder</span>}</b>
                         <small>
                           {c.cargo_nome} · {Number(c.ativos_total || 0)} caso(s) aberto(s)
                           {outraEquipe ? ' · será movido de "' + c.equipe_nome + '"' : ''}
@@ -603,6 +614,16 @@ function GestaoEquipes({ db, dados, recarregar, setErro }) {
           </form>
         </section>
       )}
+      <DialogoConfirmacao
+        aberto={!!equipeExcluir}
+        titulo="Excluir equipe"
+        descricao={equipeExcluir ? 'Excluir a equipe "' + equipeExcluir.nome + '"? Os usuários e casos continuam intactos, apenas ficarão sem equipe.' : ''}
+        textoConfirmar="Excluir equipe"
+        perigo
+        ocupado={salvando}
+        onCancelar={() => setEquipeExcluir(null)}
+        onConfirmar={confirmarExclusaoEquipe}
+      />
     </div>
   )
 }
@@ -612,6 +633,7 @@ function DistribuicaoUsuarios({ db, dados, usuario, recarregar, setErro }) {
   const [filtroCargo, setFiltroCargo] = useState('')
   const [filtroEquipe, setFiltroEquipe] = useState('')
   const [ocupadoId, setOcupadoId] = useState(null)
+  const [cargoPendente, setCargoPendente] = useState(null)
 
   const lista = useMemo(() => {
     const t = normalize(busca)
@@ -625,9 +647,10 @@ function DistribuicaoUsuarios({ db, dados, usuario, recarregar, setErro }) {
     })
   }, [dados.colaboradores, busca, filtroCargo, filtroEquipe])
 
-  async function trocarCargo(colab, novoCargo) {
-    const nomeCargo = dados.cargos.find(g => g.codigo === novoCargo)?.nome || novoCargo
-    if (!confirm('Alterar o cargo de ' + colab.nome + ' para ' + nomeCargo + '?')) return
+  async function confirmarTrocaCargo() {
+    if (!cargoPendente) return
+    const { colab, novoCargo } = cargoPendente
+    setCargoPendente(null)
     setOcupadoId(colab.id)
     setErro('')
     try {
@@ -639,7 +662,7 @@ function DistribuicaoUsuarios({ db, dados, usuario, recarregar, setErro }) {
       if (error) throw error
       recarregar('Cargo de ' + colab.nome + ' atualizado.')
     } catch (err) {
-      setErro(err.message)
+      setErro(traduzirErro(err))
     } finally {
       setOcupadoId(null)
     }
@@ -656,7 +679,7 @@ function DistribuicaoUsuarios({ db, dados, usuario, recarregar, setErro }) {
       if (error) throw error
       recarregar('Equipe de ' + colab.nome + ' atualizada.')
     } catch (err) {
-      setErro(err.message)
+      setErro(traduzirErro(err))
     } finally {
       setOcupadoId(null)
     }
@@ -670,7 +693,7 @@ function DistribuicaoUsuarios({ db, dados, usuario, recarregar, setErro }) {
           <p className="admin-sub">Ajuste rapidamente o cargo e a equipe de cada usuário ativo.</p>
         </div>
       </div>
-      <div className="toolbar filtros-central" style={{ marginBottom: 16 }}>
+      <div className="toolbar filtros-central espaco-abaixo-16">
         <label>Buscar<input value={busca} placeholder="Nome, cargo ou equipe" onChange={e => setBusca(e.target.value)} /></label>
         <label>Cargo<select value={filtroCargo} onChange={e => setFiltroCargo(e.target.value)}>
           <option value="">Todos</option>
@@ -708,7 +731,11 @@ function DistribuicaoUsuarios({ db, dados, usuario, recarregar, setErro }) {
                       aria-label={'Cargo de ' + c.nome}
                       value={c.papel}
                       disabled={ocupadoId === c.id}
-                      onChange={e => trocarCargo(c, e.target.value)}
+                      onChange={e => {
+                        const novoCargo = e.target.value
+                        const nomeCargo = dados.cargos.find(g => g.codigo === novoCargo)?.nome || novoCargo
+                        setCargoPendente({ colab: c, novoCargo, nomeCargo })
+                      }}
                     >
                       {dados.cargos.map(g => <option key={g.codigo} value={g.codigo}>{g.nome}</option>)}
                     </select>
@@ -730,6 +757,15 @@ function DistribuicaoUsuarios({ db, dados, usuario, recarregar, setErro }) {
           </tbody>
         </table>
       </div>
+      <DialogoConfirmacao
+        aberto={!!cargoPendente}
+        titulo="Alterar cargo"
+        descricao={cargoPendente ? 'Alterar o cargo de ' + cargoPendente.colab.nome + ' para ' + cargoPendente.nomeCargo + '?' : ''}
+        textoConfirmar="Confirmar alteração"
+        ocupado={!!ocupadoId}
+        onCancelar={() => setCargoPendente(null)}
+        onConfirmar={confirmarTrocaCargo}
+      />
     </section>
   )
 }

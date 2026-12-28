@@ -454,4 +454,80 @@ await as(colabA)
 await assert.rejects(query('select listar_equipes_gestao()'),/gerenciar equipes/)
 await assert.rejects(query("select salvar_equipe(null,'Equipe Proibida','',null,array[]::uuid[])"),/gerenciar equipes/)
 console.log('PASS: permissão equipes.gerir (marcada por padrão em supervisor) libera apenas gestão de equipes mantendo cargos/RBAC exclusivos do Administrador Geral.')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003200_fix_auditoria_p0.sql',repo),'utf8'))
+// 1. Sem overloads PGRST203 em chamados_da_semana e atualizar_demanda_admin
+const nChamados=(await query("select count(*)::int n from pg_proc where proname='chamados_da_semana' and pronamespace='public'::regnamespace"))[0].n
+const nDem=(await query("select count(*)::int n from pg_proc where proname='atualizar_demanda_admin' and pronamespace='public'::regnamespace"))[0].n
+assert.equal(nChamados,1,'Esperada apenas 1 assinatura de chamados_da_semana')
+assert.equal(nDem,1,'Esperada apenas 1 assinatura de atualizar_demanda_admin')
+// 2. Contrato JSON completo de chamados_da_semana (com busca por autor_nome e pagina/limite)
+await as(supervisor)
+const chP0=(await query("select chamados_da_semana((now() at time zone 'America/Sao_Paulo')::date, null, 'retencao', null, null, 0) d"))[0].d
+assert.equal(chP0.pagina,0)
+assert.equal(chP0.limite,20)
+assert.ok(chP0.total>=1)
+const chItem=chP0.itens[0]
+for (const campo of ['evento_id','aberto','responsavel_id','semana_entrada','motivo','prioridade','proximo_contato','entregador_id']) {
+  assert.ok(campo in chItem, 'Campo ausente em chamados_da_semana: '+campo)
+}
+// 3. atualizar_demanda_admin com 2 args e com p_limpar_prazo
+const demP0=(await query("select criar_demanda_admin('Auditoria P0','Nota','alta','2026-12-31',$1,'SP') id",[colabA]))[0].id
+await query("select atualizar_demanda_admin($1,'em_andamento')",[demP0])
+await query("select atualizar_demanda_admin(p_id := $1, p_limpar_prazo := true)",[demP0])
+const demRowP0=(await query("select status,prazo from demandas_admin where id=$1",[demP0]))[0]
+assert.equal(demRowP0.status,'em_andamento')
+assert.equal(demRowP0.prazo,null)
+await query("select excluir_demanda_admin($1)",[demP0])
+// 4. painel_atendimentos filtra fila por p_autor e inclui entregador_id; meu_dia inclui entregador_id + nome_entregador
+const dashP0=(await query("select painel_atendimentos('2026-11-16'::date, $1, null, null) d",[colabA]))[0].d
+assert.ok(dashP0.fila.length>=1)
+assert.ok(dashP0.fila.every(f=>f.responsavel_id===colabA && 'entregador_id' in f))
+await as(colabA)
+const diaP0=(await query("select meu_dia(0) d"))[0].d
+assert.ok(diaP0.casos.length>=1)
+assert.ok('entregador_id' in diaP0.casos[0] && 'nome_entregador' in diaP0.casos[0])
+// 5. supervisor_le_equipe não vaza Beta para liderA (escopo equipe)
+await as(liderA)
+const colsLiderA=(await query('select id from colaboradores')).map(r=>r.id)
+assert.ok(!colsLiderA.includes(colabB),'liderA não deve ver membro da Equipe Beta')
+// 6. equipes.gerir bloqueia non-admin de vincular admin_geral ou operar com escopo equipe
+await as(supervisor)
+await assert.rejects(query("select definir_equipe_colaborador($1,$2)",[adminGeral,eqAlpha]),/Administrador Geral/)
+await assert.rejects(query("select salvar_equipe(null,'Tentativa Admin','',null,array[$1]::uuid[])",[adminGeral]),/Administrador Geral/)
+await db.exec('reset role')
+await db.exec(`insert into public.cargo_permissoes(cargo_codigo,permissao_chave) values ('lider_equipe','equipes.gerir') on conflict do nothing;`)
+await as(liderA)
+await assert.rejects(query("select salvar_equipe(null,'Equipe Indevida','',null,array[$1]::uuid[])",[colabA]),/escopo Todos/)
+// 7. reativar_colaborador bloqueia non-admin sobre admin_geral; desativar_colaborador limpa equipes.lider_id
+await db.exec('reset role')
+const adminGeral2='00000000-0000-4000-8000-000000000094'
+await db.exec(`insert into auth.users values('${adminGeral2}'); insert into public.colaboradores(id,nome,papel) values('${adminGeral2}','Admin Dois','admin_geral');`)
+await as(adminGeral)
+await query('select desativar_colaborador($1, true)',[adminGeral2])
+const rbacMeta=(await query('select admin_listar_rbac() d'))[0].d
+const cardAdmin=rbacMeta.cargos.find(c=>c.codigo==='admin_geral')
+assert.equal(cardAdmin.total_usuarios_inativos,1)
+await as(supervisor)
+await assert.rejects(query('select reativar_colaborador($1)',[adminGeral2]),/Administrador Geral/)
+await query('select desativar_colaborador($1, false)',[liderA])
+await db.exec('reset role')
+assert.equal((await query("select lider_id from public.equipes where id=$1",[eqAlpha]))[0].lider_id,null)
+// 8. remover_lote_do_historico funciona (colunas removida_em/lote_removido_em existem) e bloqueia escopo proprios
+const loteP0=(await query('select id from public.lotes_distribuicao limit 1'))[0]?.id
+assert.ok(loteP0,'Esperado ao menos 1 lote para teste de remoção')
+await as(colabA)
+await assert.rejects(query('select remover_lote_do_historico($1)',[loteP0]),/permissão|escopo/)
+await as(supervisor)
+await query('select remover_lote_do_historico($1)',[loteP0])
+// 9. Desativado bloqueado nas 6 RPCs SECURITY DEFINER de novos_entregadores
+await as(liderA)
+await assert.rejects(query("select verificar_novo_entregador($1)",[idN1]),/aprovados/)
+await assert.rejects(query("select mover_novo_entregador($1,'em_contato')",[idN1]),/aprovados/)
+await assert.rejects(query("select registrar_contato_novo_entregador($1,'WhatsApp','Teste','', 'manter', null, 'em_contato', null)",[idN1]),/aprovados/)
+await assert.rejects(query("select alternar_destaque_novo_entregador($1,true)",[idN1]),/aprovados/)
+await assert.rejects(query("select * from evolucao_novo_entregador('new-driver-1')"),/aprovados/)
+await assert.rejects(query("select * from status_producao_novos_entregadores($1::text[])",[['new-driver-1']]),/aprovados/)
+console.log('PASS: auditoria P0/P1 (zero PGRST203, JSON chamados_da_semana, demandas_admin, fila por p_autor, isolamento equipe, proteção admin_geral, limpeza de líder, remoção de lote e bloqueio de inativos em novos_entregadores).')
 await db.close()

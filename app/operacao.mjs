@@ -13,6 +13,21 @@ export const topicosRelatados = [
 ]
 export const normalize = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
 export const hoje = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Sao_Paulo'}).format(new Date())
+export function traduzirErro(erro, fallback = 'Não foi possível concluir a ação. Tente novamente.') {
+  const code = erro?.code || ''
+  const msg = String(erro?.message || erro || '').trim()
+  if (/statement timeout|canceling statement/i.test(msg)) {
+    return 'A consulta demorou mais do que o esperado. Tente aplicar um filtro (semana, praça ou responsável) ou tentar novamente em instantes.'
+  }
+  if (code === 'PGRST203') {
+    return 'Conflito de versão na função do banco. Peça ao administrador para concluir a atualização no Supabase.'
+  }
+  if (code === 'PGRST202') {
+    return 'Este recurso ainda não foi ativado no banco de dados. Peça ao administrador para concluir a atualização no Supabase.'
+  }
+  if (!msg) return fallback
+  return msg
+}
 
 export const cabecalhos = [
   'Semana Referência','UUID','Praça','Subpraça Principal','Sinalização','Prioridade','SH Semana',

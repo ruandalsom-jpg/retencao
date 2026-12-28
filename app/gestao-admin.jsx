@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRightLeft, Calendar, CheckCircle2, ClipboardList, Plus, Trash2, User, ArrowRight, RotateCcw } from 'lucide-react'
-import { hoje, normalize } from './operacao.mjs'
+import { hoje, normalize, traduzirErro } from './operacao.mjs'
+import { DialogoConfirmacao } from './confirmacao'
 
 const camposCaso = 'id,entregador_id,motivo,prioridade,prioridade_atual,semana_entrada,ultima_semana,praca,responsavel_id,etapa,proximo_contato,nome_entregador:dados_origem->>NomeDriver'
 const etapasAbertasNome = { novo: 'Novos casos', em_contato: 'Em contato', aguardando: 'Aguardando retorno' }
@@ -28,12 +29,12 @@ export function EspacoAdmin({ db, equipe, versao, abrir, concluido, podeMoverMas
       <div className="toolbar visualizacao admin-subabas" aria-label="Ferramentas de gestão">
         {podeMoverMassa && (
           <button type="button" aria-pressed={abaAtiva === 'mover'} onClick={() => setSubaba('mover')}>
-            <ArrowRightLeft size={15} aria-hidden="true" /> Mover casos em massa
+            <ArrowRightLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Mover casos em massa
           </button>
         )}
         {podeDemandas && (
           <button type="button" aria-pressed={abaAtiva === 'demandas'} onClick={() => setSubaba('demandas')}>
-            <ClipboardList size={15} aria-hidden="true" /> Quadro de demandas
+            <ClipboardList size={16} strokeWidth={1.5} aria-hidden="true" /> Quadro de demandas
           </button>
         )}
       </div>
@@ -174,11 +175,13 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
     setSalvando(true)
     setErro('')
     setAviso('')
+    let movidos = 0
+    const idsMovidos = new Set()
     try {
       const devolver = destino === 'livre'
       const nomeOrigem = origem === 'livre' ? 'Sem responsável' : cargas.find(c => c.id === origem)?.nome || 'origem'
       const nomeDestino = devolver ? 'Sem responsável' : cargas.find(c => c.id === destino)?.nome || 'destino'
-      const tituloLote = titulo.trim() || (devolver ? `Devolução de ${nomeOrigem}` : `Transferência · ${nomeOrigem} → ${nomeDestino}`)
+      const baseTitulo = titulo.trim().slice(0, 112) || (devolver ? `Devolução de ${nomeOrigem}` : `Transferência · ${nomeOrigem} → ${nomeDestino}`).slice(0, 112)
 
       // Divide automaticamente em lotes de 50 (limite seguro do banco)
       const blocos = []
@@ -186,7 +189,6 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
         blocos.push(selecionados.slice(i, i + 50))
       }
 
-      let movidos = 0
       for (let i = 0; i < blocos.length; i++) {
         const lote = blocos[i].map(({ id, responsavel_id }) => ({ id, responsavel_id }))
         if (blocos.length > 1) setProgresso(`Movendo lote ${i + 1} de ${blocos.length}…`)
@@ -195,9 +197,10 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
           : await db.rpc('distribuir_lote', {
               p_casos: lote,
               p_responsavel: destino,
-              p_titulo: blocos.length > 1 ? `${tituloLote} (${i + 1}/${blocos.length})` : tituloLote,
+              p_titulo: blocos.length > 1 ? `${baseTitulo} (${i + 1}/${blocos.length})` : baseTitulo,
             })
         if (error) throw error
+        for (const item of lote) idsMovidos.add(item.id)
         movidos += lote.length
       }
 
@@ -211,7 +214,14 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
       )
       concluido?.()
     } catch (e) {
-      setErro(e.message || 'Erro ao mover os casos.')
+      if (movidos > 0) {
+        setSelecionados(atual => atual.filter(x => !idsMovidos.has(x.id)))
+        setVersao(v => v + 1)
+        concluido?.()
+        setErro(`${inteiro(movidos)} caso(s) já foram movidos antes da falha: ${traduzirErro(e, 'Erro ao mover o restante.')}`)
+      } else {
+        setErro(traduzirErro(e, 'Erro ao mover os casos.'))
+      }
     } finally {
       trava.current = false
       setSalvando(false)
@@ -260,7 +270,7 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
             <p className="admin-sub">Escolha o colaborador de destino ou devolva para a fila.</p>
             <div className="mover-cards-pessoas">
               <button type="button" disabled={origem === 'livre'} className={'mover-pessoa-card' + (destino === 'livre' ? ' ativo-destino' : '')} onClick={() => setDestino('livre')}>
-                <b><RotateCcw size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Sem responsável</b>
+                <b className="titulo-icone"><RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />Sem responsável</b>
                 <small>Devolver à fila</small>
               </button>
               {cargas.map(c => (
@@ -294,7 +304,7 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
             </div>
           </div>
 
-          <div className="toolbar filtros-central" style={{ marginBottom: 14 }}>
+          <div className="toolbar filtros-central espaco-abaixo-12">
             <label>Etapa<select value={filtros.etapa} onChange={e => filtrar('etapa', e.target.value)}>
               <option value="">Todas abertas</option>
               {Object.entries(etapasAbertasNome).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -324,7 +334,7 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
 
               <div className="toolbar">
                 {destino && destino !== 'livre' && (
-                  <input value={titulo} maxLength={120} placeholder="Motivo / título do lote (opcional)" onChange={e => setTitulo(e.target.value)} style={{ minWidth: 230 }} />
+                  <input value={titulo} maxLength={112} placeholder="Motivo / título do lote (opcional)" onChange={e => setTitulo(e.target.value)} className="input-min-230" />
                 )}
                 <button type="button" className="primary" disabled={salvando || !destino || destino === origem} onClick={executarMovimentacao}>
                   {salvando ? (progresso || 'Movendo…') : `Mover ${inteiro(selecionados.length)} ${selecionados.length === 1 ? 'caso' : 'casos'} agora`}
@@ -341,7 +351,7 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
                 <table className="carteira-lista">
                   <thead>
                     <tr>
-                      <th style={{ width: 38 }}>
+                      <th className="th-check">
                         <input type="checkbox" aria-label="Selecionar página"
                           checked={casos.length > 0 && casos.every(c => selecionados.some(s => s.id === c.id))}
                           onChange={e => {
@@ -417,6 +427,7 @@ function QuadroDemandas({ db, equipe }) {
   const [alvo, setAlvo] = useState('')
   const [filtroPrio, setFiltroPrio] = useState('')
   const [busca, setBusca] = useState('')
+  const [demandaExcluir, setDemandaExcluir] = useState(null)
 
   useEffect(() => {
     if (!aviso) return
@@ -436,7 +447,7 @@ function QuadroDemandas({ db, equipe }) {
         if (!ativo) return
         if (error) {
           if (['PGRST205', '42P01'].includes(error.code)) setPendenteSql(true)
-          else setErro(error.message)
+          else setErro(traduzirErro(error))
         } else {
           setPendenteSql(false)
           setDemandas(data || [])
@@ -466,7 +477,7 @@ function QuadroDemandas({ db, equipe }) {
       setVersao(v => v + 1)
       setAviso('Demanda adicionada ao quadro.')
     } catch (e) {
-      setErro(e.message || 'Não foi possível criar a demanda.')
+      setErro(traduzirErro(e, 'Não foi possível criar a demanda.'))
     } finally { setSalvando(false) }
   }
 
@@ -478,12 +489,14 @@ function QuadroDemandas({ db, equipe }) {
       if (error) throw error
       setVersao(v => v + 1)
     } catch (e) {
-      setErro(e.message || 'Não foi possível atualizar a demanda.')
+      setErro(traduzirErro(e, 'Não foi possível atualizar a demanda.'))
     } finally { setSalvando(false) }
   }
 
-  async function excluir(id) {
-    if (salvando || !confirm('Remover esta demanda permanentemente?')) return
+  async function confirmarExclusaoDemanda() {
+    if (!demandaExcluir || salvando) return
+    const id = demandaExcluir.id
+    setDemandaExcluir(null)
     setSalvando(true); setErro('')
     try {
       const { error } = await db.rpc('excluir_demanda_admin', { p_id: id })
@@ -491,7 +504,7 @@ function QuadroDemandas({ db, equipe }) {
       setVersao(v => v + 1)
       setAviso('Demanda removida.')
     } catch (e) {
-      setErro(e.message || 'Não foi possível remover a demanda.')
+      setErro(traduzirErro(e, 'Não foi possível remover a demanda.'))
     } finally { setSalvando(false) }
   }
 
@@ -499,7 +512,7 @@ function QuadroDemandas({ db, equipe }) {
     return (
       <section className="panel">
         <h2>Ativação do Quadro de Demandas pendente</h2>
-        <p>Execute o arquivo <code>Ativar-Demandas-Admin.sql</code> no SQL Editor do Supabase para liberar o espaço exclusivo de demandas do supervisor.</p>
+        <p>O Quadro de Demandas ainda não foi ativado neste ambiente. Peça ao administrador para concluir a atualização no Supabase.</p>
         <button onClick={() => setVersao(v => v + 1)}>Verificar novamente</button>
       </section>
     )
@@ -524,22 +537,22 @@ function QuadroDemandas({ db, equipe }) {
         <h3>Nova demanda</h3>
         <form onSubmit={criar} className="demanda-form">
           <div className="toolbar">
-            <label style={{ flex: '2 1 240px' }}>Título<input name="titulo" required maxLength={180} placeholder="Título da demanda" /></label>
+            <label className="label-flex-240">Título<input name="titulo" required maxLength={180} placeholder="Título da demanda" /></label>
             <label>Prioridade<select name="prioridade" defaultValue="media">
               <option value="alta">Alta</option>
               <option value="media">Média</option>
               <option value="baixa">Baixa</option>
             </select></label>
-            <label>Prazo<input name="prazo" type="date" /></label>
+            <label>Prazo<input name="prazo" type="date" min={hoje()} /></label>
             <label>Colaborador<select name="colaborador_id" defaultValue="">
               <option value="">Nenhum</option>
               {equipe.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select></label>
             <label>Praça<input name="praca" placeholder="Opcional" /></label>
           </div>
-          <div className="toolbar" style={{ marginTop: 10 }}>
-            <input name="descricao" maxLength={3000} placeholder="Notas / contexto rápido (opcional)" style={{ flex: '1 1 320px' }} />
-            <button className="primary" disabled={salvando}><Plus size={15} style={{ verticalAlign: '-2px', marginRight: 4 }} />Adicionar demanda</button>
+          <div className="toolbar espaco-acima-12">
+            <input name="descricao" maxLength={3000} placeholder="Notas / contexto rápido (opcional)" className="input-flex-320" />
+            <button className="primary" disabled={salvando}><Plus size={16} strokeWidth={1.5} aria-hidden="true" />Adicionar demanda</button>
           </div>
         </form>
       </section>
@@ -578,14 +591,14 @@ function QuadroDemandas({ db, equipe }) {
                         onDragEnd={() => { setArrastada(null); setAlvo('') }}>
                         <div className="kanban-card-topo">
                           <Badge valor={prioridadesDemanda[item.prioridade]} />
-                          <div className="toolbar" style={{ gap: 4 }}>
+                          <div className="toolbar toolbar-compacto">
                             {item.status !== 'concluido' && (
-                              <button type="button" className="demanda-icon-btn" title="Concluir" disabled={salvando} onClick={() => mover(item.id, 'concluido')}>
-                                <CheckCircle2 size={14} />
+                              <button type="button" className="demanda-icon-btn" title="Concluir" aria-label={'Concluir demanda ' + item.titulo} disabled={salvando} onClick={() => mover(item.id, 'concluido')}>
+                                <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden="true" />
                               </button>
                             )}
-                            <button type="button" className="demanda-icon-btn perigo" title="Excluir" disabled={salvando} onClick={() => excluir(item.id)}>
-                              <Trash2 size={14} />
+                            <button type="button" className="demanda-icon-btn perigo" title="Excluir" aria-label={'Excluir demanda ' + item.titulo} disabled={salvando} onClick={() => setDemandaExcluir(item)}>
+                              <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -614,6 +627,16 @@ function QuadroDemandas({ db, equipe }) {
           })}
         </section>
       )}
+      <DialogoConfirmacao
+        aberto={!!demandaExcluir}
+        titulo="Remover demanda"
+        descricao={demandaExcluir ? 'Remover "' + demandaExcluir.titulo + '" permanentemente?' : ''}
+        textoConfirmar="Remover demanda"
+        perigo
+        ocupado={salvando}
+        onCancelar={() => setDemandaExcluir(null)}
+        onConfirmar={confirmarExclusaoDemanda}
+      />
     </div>
   )
 }
