@@ -38,6 +38,17 @@ from (
 where u.caso_id = c.id
   and (c.ultimo_contato_em is null or c.ultimo_contato_em < u.criado_em);
 
+-- Backfill de ultimo_acesso_* para casos antigos que já tinham visto_em ou contato
+update public.casos
+set ultimo_acesso_em = greatest(visto_em, ultimo_contato_em),
+    ultimo_acesso_por = case
+      when ultimo_contato_em is not null and (visto_em is null or ultimo_contato_em >= visto_em)
+        then ultimo_contato_por
+      else coalesce(ultimo_acesso_por, responsavel_id)
+    end
+where ultimo_acesso_em is null
+  and (visto_em is not null or ultimo_contato_em is not null);
+
 -- Trigger para manter ultimo_contato_* sempre atualizado sem joins na Carteira
 create or replace function public.contatos_atualizar_ultimo()
 returns trigger language plpgsql security definer set search_path = '' as $$

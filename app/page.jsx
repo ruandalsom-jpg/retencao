@@ -47,6 +47,11 @@ function dataCurta(v) {
   if (!v) return ''
   return new Date(v).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })
 }
+function ultimaAberturaEfetiva(item) {
+  const datas = [item?.ultimo_acesso_em, item?.ultimo_contato_em, item?.visto_em].filter(Boolean)
+  if (!datas.length) return null
+  return datas.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
+}
 const selecaoCampos = 'id,entregador_id,praca,semana_entrada,motivo,prioridade,responsavel_id,aberto,etapa,proximo_contato,nome_entregador:dados_origem->>NomeDriver,destaque:dados_origem->>Destaque'
 const emDestaque = item => item?.destaque === 'true' || item?.destaque === true || item?.dados_origem?.Destaque === true || item?.dados_origem?.Destaque === 'true'
 const limiteLista = 20
@@ -742,7 +747,7 @@ function CRM({usuario,conta}) {
               <td><Badge valor={item.prioridade_atual||atual?.prioridade||item.prioridade}/></td><td><Badge valor={etapas[item.etapa]}/></td><td>{nome}</td>
               <td>{item.visto_em?<span className="badge badge-lido"><Eye size={12} strokeWidth={1.5} aria-hidden="true"/> Visualizado</span>:item.responsavel_id?<span className="badge badge-nao-lido"><EyeOff size={12} strokeWidth={1.5} aria-hidden="true"/> Não visualizado</span>:<small className="texto-suave">—</small>}</td>
               <td>{item.ultimo_contato_em?dataCurta(item.ultimo_contato_em):<small className="texto-suave">Sem contato</small>}</td>
-              <td>{item.ultimo_acesso_em?dataHoraCurta(item.ultimo_acesso_em):<small className="texto-suave">Nunca aberto</small>}</td>
+              <td>{ultimaAberturaEfetiva(item)?dataHoraCurta(ultimaAberturaEfetiva(item)):<small className="texto-suave">Nunca aberto</small>}</td>
               <td>{dataBR(item.proximo_contato)}</td>
             </tr>
           })}</tbody></table><Paginacao coluna={c} mudar={p=>setPaginas({lista:p})}/></div>)}
@@ -840,7 +845,7 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
             </div>
             <div className="kanban-atividade">
               <span className="kanban-atividade-item" title="Último contato"><MessageCircle size={12} strokeWidth={1.5} aria-hidden="true"/>{item.ultimo_contato_em?'Cont.: '+dataCurta(item.ultimo_contato_em):'Sem contato'}</span>
-              <span className="kanban-atividade-item" title="Última abertura do chat"><Clock size={12} strokeWidth={1.5} aria-hidden="true"/>{item.ultimo_acesso_em?'Aberto: '+dataHoraCurta(item.ultimo_acesso_em):'Nunca aberto'}</span>
+              <span className="kanban-atividade-item" title="Última abertura do chat"><Clock size={12} strokeWidth={1.5} aria-hidden="true"/>{ultimaAberturaEfetiva(item)?'Aberto: '+dataHoraCurta(ultimaAberturaEfetiva(item)):'Nunca aberto'}</span>
             </div>
             <footer className="kanban-rodape">
               <span className={'kanban-dono'+(semDono?' sem-dono':'')} title={responsavel}><User size={14} strokeWidth={1.5} aria-hidden="true"/><span>{responsavel}</span></span>
@@ -929,7 +934,7 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
         ['Próximo contato',dataBR(caso.proximo_contato)],
         ['Visualização',vistoEm?'Visualizado em '+dataHoraCurta(vistoEm):caso.responsavel_id?'Ainda não visualizado':'Sem responsável'],
         ['Último contato',ultimoContatoEm?dataHoraCurta(ultimoContatoEm)+(ultimoContatoPorNome?' · '+ultimoContatoPorNome:'')+(ultimoContatoResultado?' · '+ultimoContatoResultado:''):'Nenhum contato registrado'],
-        ['Última abertura do chat',ultimoAcessoEm?dataHoraCurta(ultimoAcessoEm)+(ultimoAcessoPorNome?' · '+ultimoAcessoPorNome:''):'Nunca aberto'],
+        ['Última abertura do chat',ultimaAberturaEfetiva({ultimo_acesso_em:ultimoAcessoEm,ultimo_contato_em:ultimoContatoEm,visto_em:vistoEm})?dataHoraCurta(ultimaAberturaEfetiva({ultimo_acesso_em:ultimoAcessoEm,ultimo_contato_em:ultimoContatoEm,visto_em:vistoEm}))+(ultimoAcessoPorNome?' · '+ultimoAcessoPorNome:''):'Nunca aberto'],
       ].map(([rotulo,valor])=><div key={rotulo}><dt>{rotulo}</dt><dd>{valor || '—'}</dd></div>)}
     </dl>
     {caso.aberto && <article><h3>Pergunta sugerida para o atendimento</h3><p>{pergunta}</p>
