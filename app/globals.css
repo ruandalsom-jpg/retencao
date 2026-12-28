@@ -370,10 +370,10 @@ tbody tr:hover { background: var(--hover); }
 .menu-lateral.recolhido .menu-rodape .abrir-perfil { justify-content: center; padding: 4px; }
 
 /* Filters & distribution */
-.filtros-central { align-items: end; }
-.panel.filtros-central > label { margin: 0; }
-.filtros-central input { max-width: 200px; }
-.filtros-central select { max-width: 100%; }
+.filtros-central { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.panel.filtros-central > label { margin: 0; flex: 0 1 168px; min-width: 140px; }
+.filtros-central input { max-width: 220px; width: 100%; }
+.filtros-central select { max-width: 100%; width: 100%; }
 .filtros-rapidos { gap: 16px; margin: 12px 0; }
 .filtro-novos { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--texto); cursor: pointer; }
 .filtro-destaque { color: var(--texto); }
@@ -398,6 +398,18 @@ tbody tr:hover { background: var(--hover); }
 .badge-desfecho-saiu_monitoramento { background: var(--destaque-fundo); color: var(--destaque-texto); border-color: transparent; }
 .badge-desfecho-encerrado_manual { background: var(--elevado); color: var(--secundario); border-color: var(--borda); }
 .badge-desfecho-saiu_base { background: var(--alerta-fundo); color: var(--alerta); border-color: transparent; }
+.badge-desfecho-inativo_longo { background: var(--roxo-fundo); color: var(--roxo); border-color: transparent; }
+.badge-lido { background: var(--elevado); color: var(--secundario); border-color: var(--borda); font-weight: 400; }
+.badge-nao-lido { background: var(--info-fundo); color: var(--info); border-color: transparent; }
+.mix-strip, .saidas-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+.mix-label { font-size: 12px; font-weight: 500; color: var(--secundario); margin-right: 4px; }
+.mix-chip { min-height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; background: var(--elevado); border: 1px solid var(--borda); color: var(--texto); font-weight: 400; }
+.mix-chip b { font-weight: 500; }
+.mix-chip.mix-mon { border-color: var(--destaque); color: var(--destaque-texto); background: var(--destaque-fundo); }
+.mix-chip.ativo { background: var(--destaque); color: #ffffff; border-color: var(--destaque); }
+.mix-chip.ativo b { color: #ffffff; }
+:root[data-tema=escuro] .mix-chip.ativo { background: #ededed; color: #141415; border-color: #ededed; }
+:root[data-tema=escuro] .mix-chip.ativo b { color: #141415; }
 .evento-meta { color: var(--secundario); margin-top: 4px; }
 .central-fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
 .lote-compositor { border-left: 2px solid var(--destaque); }
@@ -502,12 +514,14 @@ progress { width: 100%; height: 6px; accent-color: var(--destaque); }
 ::-webkit-scrollbar-thumb { background: var(--borda-controle); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--borda-forte); }
 
-.kanban { display: grid; grid-template-columns: repeat(5, minmax(232px, 1fr)); gap: 12px; align-items: stretch; overflow-x: auto; padding: 4px 0 16px; }
-.kanban-col { --etapa: var(--suave); min-width: 232px; max-height: calc(100dvh - 220px); display: flex; flex-direction: column; background: transparent; padding: 0; border: 0; }
+.kanban { display: grid; grid-template-columns: repeat(4, minmax(248px, 1fr)); gap: 12px; align-items: stretch; overflow-x: auto; padding: 4px 0 16px; }
+.kanban-col { --etapa: var(--suave); min-width: 248px; max-height: calc(100dvh - 220px); display: flex; flex-direction: column; background: transparent; padding: 0; border: 0; }
 .coluna-em_contato { --etapa: var(--info); }
 .coluna-aguardando { --etapa: var(--alerta); }
+.coluna-monitoramento { --etapa: var(--destaque); }
 .coluna-recuperado, .coluna-ativado { --etapa: var(--positivo); }
 .coluna-encerrado { --etapa: var(--suave); }
+.kanban-col-nota { display: block; font-size: 12px; color: var(--suave); padding: 2px 4px 4px; }
 
 .kanban-col-header {
   display: flex;
@@ -556,11 +570,13 @@ progress { width: 100%; height: 6px; accent-color: var(--destaque); }
 .kanban-card[draggable=true]:active { cursor: grabbing; }
 .kanban-card[data-arrastando=true] { opacity: 0.45; }
 
-.kanban-card-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-.kanban-card .kanban-caso-id { border: 0; background: transparent; padding: 0; min-height: 0; font-family: var(--font-mono), monospace; font-size: 12px; font-weight: 400; color: var(--suave); }
+.kanban-card-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.kanban-card .kanban-caso-id { border: 0; background: transparent; padding: 0; min-height: 0; font-family: var(--font-mono), monospace; font-size: 12px; font-weight: 400; color: var(--suave); white-space: nowrap; flex-shrink: 0; }
 .kanban-card .kanban-caso-id:hover { color: var(--texto); text-decoration: underline; }
-.kanban-card-flags { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.kanban-card-flags { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .kanban-card-flags .badge { font-size: 12px; padding: 0 6px; line-height: 18px; }
+.kanban-atividade { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; color: var(--suave); font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; }
+.kanban-atividade-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .kanban-card-titulo { font-size: 14px; font-weight: 500; line-height: 1.3; margin: 0 0 4px; color: var(--texto); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kanban-motivo { margin: 0 0 8px; color: var(--secundario); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kanban-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; }
@@ -855,6 +871,9 @@ progress { width: 100%; height: 6px; accent-color: var(--destaque); }
 .kanban-tag.badge-media { background: var(--alerta-fundo); color: var(--alerta); border-color: transparent; }
 
 /* Responsive */
+@media (max-width: 1180px) {
+  .kanban { grid-template-columns: repeat(2, minmax(248px, 1fr)); }
+}
 @media (max-width: 960px) {
   .rbac-form-linha, .rbac-escopos { grid-template-columns: 1fr; }
   .exec-kpis, .kpis-admin { grid-template-columns: repeat(2, minmax(0, 1fr)); }

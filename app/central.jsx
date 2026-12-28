@@ -109,6 +109,7 @@ export function Distribuicao({db,abrir,concluido,responsavelInicial}) {
   const [pagina,setPagina]=useState(0),[total,setTotal]=useState(0),[casos,setCasos]=useState([])
   const [equipe,setEquipe]=useState([]),[selecionados,setSelecionados]=useState([]),[destino,setDestino]=useState('')
   const [titulo,setTitulo]=useState(''),[revisao,setRevisao]=useState(null),[erro,setErro]=useState(''),[aviso,setAviso]=useState('')
+  const [mix,setMix]=useState(null)
   const [carregando,setCarregando]=useState(true),[salvando,setSalvando]=useState(false),[versao,setVersao]=useState(0)
   const trava=useRef(false)
   const consulta=useCallback(()=>{
@@ -128,6 +129,16 @@ export function Distribuicao({db,abrir,concluido,responsavelInicial}) {
     db.rpc('carga_colaboradores').then(({data,error})=>{if(!ativo)return;if(error)setErro(error.message);else setEquipe(data||[])})
     return()=>{ativo=false}
   },[db,versao])
+  useEffect(()=>{
+    let ativo=true
+    db.rpc('resumo_fila_distribuicao',{
+      p_praca:filtros.praca.trim()||null,
+      p_responsavel:filtros.responsavel||'',
+      p_semana:filtros.semana.trim()||null,
+      p_busca:filtros.busca.trim()||null,
+    }).then(({data,error})=>{if(ativo&&!error)setMix(data);else if(ativo)setMix(null)})
+    return()=>{ativo=false}
+  },[db,filtros.praca,filtros.responsavel,filtros.semana,filtros.busca,versao])
   useEffect(()=>{
     let ativo=true;setCarregando(true);setErro('')
     consulta().range(pagina*limiteFilaDistribuicao,(pagina+1)*limiteFilaDistribuicao-1).then(({data,count,error})=>{
@@ -187,6 +198,14 @@ export function Distribuicao({db,abrir,concluido,responsavelInicial}) {
       <div className="toolbar"><button disabled={salvando} onClick={()=>setRevisao(null)}>Voltar à seleção</button><button className="primary" disabled={salvando} onClick={enviar}>{salvando?'Salvando…':revisao.remover?'Confirmar remoção':'Confirmar envio'}</button></div>
     </section>}
     <fieldset disabled={salvando||!!revisao} className="central-fieldset">
+      {mix && <div className="panel mix-strip" aria-label="Mix real do recorte">
+        <small className="mix-label">Mix do recorte ({n(mix.total)}):</small>
+        <button type="button" className={'mix-chip'+(filtros.prioridade==='Alta'?' ativo':'')} onClick={()=>filtrar('prioridade',filtros.prioridade==='Alta'?'':'Alta')}>Alta · <b>{n(mix.alta)}</b></button>
+        <button type="button" className={'mix-chip'+(filtros.prioridade==='Média'?' ativo':'')} onClick={()=>filtrar('prioridade',filtros.prioridade==='Média'?'':'Média')}>Média · <b>{n(mix.media)}</b></button>
+        <button type="button" className={'mix-chip'+(filtros.prioridade==='Reativação'?' ativo':'')} onClick={()=>filtrar('prioridade',filtros.prioridade==='Reativação'?'':'Reativação')}>Reativação (4–8 sem.) · <b>{n(mix.reativacao)}</b></button>
+        {Number(mix.em_recuperacao)>0 && <button type="button" className={'mix-chip mix-mon'+(filtros.motivo==='Em recuperacao'?' ativo':'')} onClick={()=>{setFiltros(f=>({...f,prioridade:f.motivo==='Em recuperacao'?'':'Monitoramento',motivo:f.motivo==='Em recuperacao'?'':'Em recuperacao'}));setPagina(0);setSelecionados([])}}>Em recuperação · <b>{n(mix.em_recuperacao)}</b></button>}
+        {Number(mix.historico_insuficiente)>0 && <button type="button" className={'mix-chip mix-mon'+(filtros.motivo==='Historico insuficiente'?' ativo':'')} onClick={()=>{setFiltros(f=>({...f,prioridade:f.motivo==='Historico insuficiente'?'':'Monitoramento',motivo:f.motivo==='Historico insuficiente'?'':'Historico insuficiente'}));setPagina(0);setSelecionados([])}}>Hist. insuficiente · <b>{n(mix.historico_insuficiente)}</b></button>}
+      </div>}
       <section className="panel fila-distribuicao" aria-label="Fila de casos">
         <div className="table"><table><thead><tr>{['Seleção','Caso / entregador · motivo','Entrada','Última semana','Prioridade atual','Praça','Responsável'].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{casos.map(c=><tr key={c.id}>
           <td><input type="checkbox" aria-label={'Selecionar '+c.id} disabled={carregando||(!selecionados.some(x=>x.id===c.id)&&selecionados.length>=50)} checked={selecionados.some(x=>x.id===c.id)} onChange={()=>selecionar(c)}/></td>
@@ -199,7 +218,7 @@ export function Distribuicao({db,abrir,concluido,responsavelInicial}) {
   </section>
 }
 
-export function Novidades({db,tick,atualizar,abrirRecorte}) {
+export function Novidades({db,tick,atualizar,abrirRecorte,abrirLog}) {
   const [dados,setDados]=useState([]),[erro,setErro]=useState(''),[aviso,setAviso]=useState(''),[pagina,setPagina]=useState(0),[total,setTotal]=useState(0),[ocupado,setOcupado]=useState(false),[carregando,setCarregando]=useState(true)
   const [remocaoAtiva,setRemocaoAtiva]=useState(false)
   useEffect(()=>{
@@ -248,11 +267,16 @@ export function Novidades({db,tick,atualizar,abrirRecorte}) {
     {carregando&&!dados.length?<p role="status">Carregando notificações…</p>:!dados.length&&<section className="panel">Nenhuma notificação por enquanto. Os próximos lotes e importações aparecerão aqui.</section>}
     {dados.map(item=>{
       const loteRemovido=item.tipo==='lote'&&!!(item.lote_removido_em||item.lotes_distribuicao?.removido_do_historico_em)
+      const ehSaidaAuto=item.tipo==='saida_monitoramento'||item.tipo==='saida_inativo'
+      const desfechoLog=item.tipo==='saida_monitoramento'?'saiu_monitoramento':'inativo_longo'
+      const rotuloTipo=item.tipo==='lote'?(loteRemovido?'Lote removido':'Novo lote'):item.tipo==='saida_monitoramento'?'Saída · Monitoramento (1 sem.) · '+item.semana:item.tipo==='saida_inativo'?'Saída · Inativo longo (9+ sem.) · '+item.semana:'Atualização semanal · '+item.semana
+      const tituloItem=item.tipo==='lote'?item.lotes_distribuicao?.titulo:item.tipo==='saida_monitoramento'?n(item.novidade_itens?.[0]?.count)+' caso(s) saíram por Monitoramento (1 sem.)':item.tipo==='saida_inativo'?n(item.novidade_itens?.[0]?.count)+' caso(s) movidos para Inativo longo (9+ sem.)':n(item.novidade_itens?.[0]?.count)+' casos com dados atualizados'
+      const descItem=item.tipo==='lote'?(loteRemovido?'Este lote ('+n(item.lotes_distribuicao?.quantidade)+' casos) foi removido do histórico pelo supervisor. Os casos que continuam com você seguem disponíveis na carteira.':n(item.lotes_distribuicao?.quantidade)+' casos atribuídos a você.'):item.tipo==='saida_monitoramento'?'Esses entregadores fecharam 1 semana completa saudáveis em Monitoramento e saíram automaticamente da sua carteira ativa. O crédito nos relatórios foi preservado.':item.tipo==='saida_inativo'?'Esses entregadores completaram 9+ semanas sem produção (sem retorno agendado nem contato nos últimos 7 dias) e foram movidos para o Log como Inativo longo.':'Os indicadores foram atualizados. Isso não representa novos casos nem comprova o efeito do atendimento.'
       return <article className={'panel novidade'+(!item.lida_em?' nao-lida':'')} key={item.id}>
-        <div className="toolbar"><span className={'badge'+(loteRemovido?' badge-vencido':'')}>{item.tipo==='lote'?(loteRemovido?'Lote removido':'Novo lote'):'Atualização semanal · '+item.semana}</span>{!item.lida_em&&<span className="badge badge-recuperados">Não lida</span>}<small>{dataHora(item.atualizado_em)}</small></div>
-        <h2>{item.tipo==='lote'?item.lotes_distribuicao?.titulo:n(item.novidade_itens?.[0]?.count)+' casos com dados atualizados'}</h2>
-        <p>{item.tipo==='lote'?(loteRemovido?'Este lote ('+n(item.lotes_distribuicao?.quantidade)+' casos) foi removido do histórico pelo supervisor. Os casos que continuam com você seguem disponíveis na carteira.':n(item.lotes_distribuicao?.quantidade)+' casos atribuídos a você.'):'Os indicadores foram atualizados. Isso não representa novos casos nem comprova o efeito do atendimento.'}</p>
-        <div className="toolbar"><button className="primary" onClick={()=>abrirRecorte({tipo:'novidade',id:item.id,titulo:item.tipo==='lote'?item.lotes_distribuicao?.titulo:'Atualização '+item.semana})}>Abrir casos</button><button disabled={ocupado||!!item.lida_em} onClick={()=>ler(item)}>{item.lida_em?'Lida':'Marcar como lida'}</button>{remocaoAtiva&&<button disabled={ocupado} onClick={()=>remover(item)}>Remover notificação</button>}</div>
+        <div className="toolbar"><span className={'badge'+(loteRemovido?' badge-vencido':ehSaidaAuto?' badge-destaque':'')}>{rotuloTipo}</span>{!item.lida_em&&<span className="badge badge-recuperados">Não lida</span>}<small>{dataHora(item.atualizado_em)}</small></div>
+        <h2>{tituloItem}</h2>
+        <p>{descItem}</p>
+        <div className="toolbar"><button className="primary" onClick={()=>ehSaidaAuto&&abrirLog?abrirLog(desfechoLog):abrirRecorte({tipo:'novidade',id:item.id,titulo:tituloItem})}>{ehSaidaAuto?'Ver no Log':'Abrir casos'}</button><button disabled={ocupado||!!item.lida_em} onClick={()=>ler(item)}>{item.lida_em?'Lida':'Marcar como lida'}</button>{remocaoAtiva&&<button disabled={ocupado} onClick={()=>remover(item)}>Remover notificação</button>}</div>
       </article>
     })}<Paginas pagina={pagina} total={total} ocupado={carregando||ocupado} mudar={setPagina}/>
   </section>

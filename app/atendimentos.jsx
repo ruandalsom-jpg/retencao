@@ -305,7 +305,7 @@ function DonutResultados({ resultados, total, taxaResp }) {
   </div>
 }
 
-export function PainelColaborador({ db, perfil, versao, abrirCaso }) {
+export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
   const [semana, setSemana] = useState(() => segundaFeira(hoje()))
   const [topicoFiltro, setTopicoFiltro] = useState('')
   const [busca, setBusca] = useState('')
@@ -439,6 +439,16 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso }) {
           </div>
         </div>
       </section>
+
+      {/* Saídas automáticas da semana */}
+      {dados.saidas_automaticas && (Number(dados.saidas_automaticas.saiu_monitoramento)>0 || Number(dados.saidas_automaticas.inativo_longo)>0 || Number(dados.saidas_automaticas.saiu_base)>0) && (
+        <section className="panel saidas-strip" aria-label="Saídas automáticas da semana">
+          <small className="mix-label">Saídas automáticas da sua carteira ({rotuloSemana}):</small>
+          <button type="button" className="mix-chip" onClick={() => abrirLog?.('saiu_monitoramento')}>Monitoramento (1 sem.) · <b>{inteiro(dados.saidas_automaticas.saiu_monitoramento)}</b></button>
+          <button type="button" className="mix-chip" onClick={() => abrirLog?.('inativo_longo')}>Inativo longo (9+ sem.) · <b>{inteiro(dados.saidas_automaticas.inativo_longo)}</b></button>
+          <button type="button" className="mix-chip" onClick={() => abrirLog?.('saiu_base')}>Saiu da base · <b>{inteiro(dados.saidas_automaticas.saiu_base)}</b></button>
+        </section>
+      )}
 
       {/* Motivos relatados */}
       <section className="panel exec-bloco">
@@ -586,7 +596,7 @@ const nomeCurtoResultado = r => r === 'Solicitou retorno' ? 'Pediu retorno' : r
 const primeiroNome = nome => String(nome || '').trim().split(/\s+/)[0] || '—'
 const semanaCurta = s => String(s || '').replace(/^\d{4}-/, '')
 
-export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, gerenciar, irParaNovos }) {
+export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCarteira, gerenciar, irParaNovos }) {
   const [semana, setSemana] = useState(() => segundaFeira(hoje()))
   const [autor, setAutor] = useState('')
   const [praca, setPraca] = useState('')
@@ -798,6 +808,17 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, verCarteira, ger
           </div>
         </div>
       </section>
+
+      {/* Saídas automáticas da semana (análise separada da carteira ativa) */}
+      {dados.saidas_automaticas && (Number(dados.saidas_automaticas.saiu_monitoramento)>0 || Number(dados.saidas_automaticas.inativo_longo)>0 || Number(dados.saidas_automaticas.saiu_base)>0) && (
+        <section className="panel saidas-strip" aria-label="Saídas automáticas da semana">
+          <small className="mix-label">Saídas automáticas ({rotuloSemana}):</small>
+          <button type="button" className="mix-chip" onClick={() => abrirLog?.('saiu_monitoramento')}>Monitoramento (1 sem.) · <b>{inteiro(dados.saidas_automaticas.saiu_monitoramento)}</b></button>
+          <button type="button" className="mix-chip" onClick={() => abrirLog?.('inativo_longo')}>Inativo longo (9+ sem.) · <b>{inteiro(dados.saidas_automaticas.inativo_longo)}</b></button>
+          <button type="button" className="mix-chip" onClick={() => abrirLog?.('saiu_base')}>Saiu da base · <b>{inteiro(dados.saidas_automaticas.saiu_base)}</b></button>
+          {Number(dados.saidas_automaticas.da_equipe)>0 && <small className="texto-suave">({inteiro(dados.saidas_automaticas.da_equipe)} saíram da mesa da equipe)</small>}
+        </section>
+      )}
 
       {/* 3) Motivos relatados (barras horizontais limpas, clicáveis) */}
       <section className="panel exec-bloco">

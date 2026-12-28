@@ -3,7 +3,7 @@
 import { createClient } from '@supabase/supabase-js'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { Calendar, Star, User } from 'lucide-react'
+import { Calendar, Clock, Eye, EyeOff, MessageCircle, Star, User } from 'lucide-react'
 import { hoje, normalize, topicosRelatados, traduzirErro } from './operacao.mjs'
 import { DialogoConfirmacao } from './confirmacao'
 import { Avatar, PerfilUsuario } from './perfil'
@@ -23,18 +23,29 @@ const rotuloDesfecho = {
   recuperado_humano: 'Recuperado (atendimento)',
   encerrado_manual: 'Encerrado manualmente',
   saiu_monitoramento: 'Monitoramento (1 sem.)',
+  inativo_longo: 'Inativo longo (9+ sem.)',
   saiu_base: 'Saiu da base (2 sem.)',
 }
 const rotuloEvento = {
   fechado_manual: 'Encerrado manualmente',
   recuperado_manual: 'Recuperado (atendimento)',
   saiu_monitoramento: 'Saiu por Monitoramento (1 sem.)',
+  inativo_longo: 'Inativo longo (9+ sem.)',
   saiu_base: 'Arquivado (ausente 2 sem.)',
   reaberto_risco: 'Reaberto para o limbo',
   reaberto_manual: 'Reaberto manualmente',
   movido_etapa: 'Mudança de etapa',
   atribuido: 'Atribuído',
   devolvido_limbo: 'Devolvido para Sem responsável',
+}
+const colunasKanban = { ...Object.fromEntries(Object.entries(etapas).slice(0, 3)), monitoramento: 'Monitoramento' }
+function dataHoraCurta(v) {
+  if (!v) return ''
+  return new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+function dataCurta(v) {
+  if (!v) return ''
+  return new Date(v).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })
 }
 const selecaoCampos = 'id,entregador_id,praca,semana_entrada,motivo,prioridade,responsavel_id,aberto,etapa,proximo_contato,nome_entregador:dados_origem->>NomeDriver,destaque:dados_origem->>Destaque'
 const emDestaque = item => item?.destaque === 'true' || item?.destaque === true || item?.dados_origem?.Destaque === true || item?.dados_origem?.Destaque === 'true'
@@ -203,7 +214,8 @@ function CRM({usuario,conta}) {
   const [recorteLote,setRecorteLote]=useState(null)
   const [soNovos,setSoNovos]=useState(false)
   const [soDestaque,setSoDestaque]=useState(false)
-  const campos=selecaoCampos+(central.pronto?',ultima_semana,prioridade_atual,atribuido_em,visto_em':'')
+  const [suportaAtividade,setSuportaAtividade]=useState(true)
+  const campos=selecaoCampos+(central.pronto?',ultima_semana,prioridade_atual,atribuido_em,visto_em':'')+(central.pronto&&suportaAtividade?',ultimo_contato_em,ultimo_contato_resultado,ultimo_acesso_em':'')
   const centralAberta=['Distribuição','Organização','Novidades','Lotes','Perfil','Meu dia','Novos entregadores','Minha equipe','Equipes','Administração'].includes(aba)
   useEffect(()=>{
     if (!aviso) return
@@ -280,7 +292,7 @@ function CRM({usuario,conta}) {
       })
       return ()=>{ativo=false}
     }
-    const chaves=aba==='Distribuição'?['lote']:aba==='Retornos'?['retornos']:aba==='Carteira'&&visao==='lista'?['lista']:aba==='Carteira'?etapasAbertas:Object.keys(etapas)
+    const chaves=aba==='Distribuição'?['lote']:aba==='Retornos'?['retornos']:aba==='Carteira'&&visao==='lista'?['lista']:aba==='Carteira'?['novo','em_contato','aguardando','monitoramento']:Object.keys(etapas)
     Promise.all(chaves.map(async etapa=>{
       const pagina=paginas[etapa]||0
       const limite=aba==='Carteira' && visao==='kanban' ? limiteKanban : limiteLista
@@ -297,10 +309,19 @@ function CRM({usuario,conta}) {
         consulta=db.from('casos').select(campos+',subpraca:dados_origem->>"Subpraça Principal",evolucao_semanal(semana,prioridade,indicadores)',{count:'exact'})
           .order('semana',{referencedTable:'evolucao_semanal',ascending:false})
           .limit(2,{referencedTable:'evolucao_semanal'})
+      } else if (etapa==='monitoramento') {
+        consulta=db.from('casos').select(campos+',evolucao_semanal(semana,prioridade,indicadores)',{count:'exact'})
+          .eq('aberto',true)
+          .ilike('prioridade_atual','monitoramento')
+          .order('semana',{referencedTable:'evolucao_semanal',ascending:false})
+          .limit(2,{referencedTable:'evolucao_semanal'})
       } else {
         consulta=db.from('casos').select(campos+',evolucao_semanal(semana,prioridade,indicadores)',{count:'exact'}).eq('etapa',etapa)
           .order('semana',{referencedTable:'evolucao_semanal',ascending:false})
           .limit(2,{referencedTable:'evolucao_semanal'})
+        if (aba==='Carteira' && visao==='kanban') {
+          consulta=consulta.not('prioridade_atual','ilike','monitoramento')
+        }
       }
       if (aba==='Carteira' || aba==='Distribuição') {
         if (aba==='Carteira' && modoCarteira==='ativos') consulta=consulta.eq('aberto',true)
@@ -335,10 +356,17 @@ function CRM({usuario,conta}) {
       }
       if(etapa!=='retornos')consulta=consulta.order('semana_entrada',{ascending:false}).order('id')
       const {data,count,error}=await consulta.range(pagina*limite,pagina*limite+limite-1)
-      if (error) throw error
+      if (error) {
+        if (error.code==='42703' && suportaAtividade) {
+          setSuportaAtividade(false)
+          return {etapa,pagina,limite,total:0,casos:[],retry:true}
+        }
+        throw error
+      }
       return {etapa,pagina,limite,total:count,casos:data}
     })).then(dados=>{
       if (!ativo) return
+      if (dados.some(d=>d.retry)) return
       const ajustes=dados.filter(c=>c.pagina>Math.max(0,Math.ceil(c.total/c.limite)-1))
       if (ajustes.length) setPaginas(valor=>({...valor,...Object.fromEntries(
         ajustes.map(c=>[c.etapa,Math.max(0,Math.ceil(c.total/c.limite)-1)])
@@ -348,7 +376,7 @@ function CRM({usuario,conta}) {
       .catch(e=>{if(ativo)setErro(traduzirErro(e))})
       .finally(()=>{if(ativo)setCarregando(false)})
     return ()=>{ativo=false}
-  },[perfil,aba,paginas,semana,praca,filtro,versao,supervisor,escopo,recorteRetornos,visao,busca,prioridade,etapaFiltro,central.pronto,recorteLote,soNovos,soDestaque,usuario,modoCarteira])
+  },[perfil,aba,paginas,semana,praca,filtro,versao,supervisor,escopo,recorteRetornos,visao,busca,prioridade,etapaFiltro,central.pronto,recorteLote,soNovos,soDestaque,usuario,modoCarteira,suportaAtividade])
 
   useEffect(()=>{
     if(!perfil || aba!=='Carteira' || modoCarteira!=='log')return
@@ -402,7 +430,8 @@ function CRM({usuario,conta}) {
 
   const exibidas=colunas.filter(c=>c.aba===aba && c.visao===visao)
   function recorte() { setPaginas({});setLogPagina(0);setIds([]);setErro('');setAviso('');setDetalhe(null) }
-  function navegar(novaAba){setResponsavelGestao('');setAba(novaAba);setModoCarteira('ativos');setRecorteLote(null);setSoNovos(false);setSoDestaque(false);recorte()}
+  function navegar(novaAba){setResponsavelGestao('');setAba(novaAba);setModoCarteira('ativos');setLogDesfecho('');setRecorteLote(null);setSoNovos(false);setSoDestaque(false);recorte()}
+  function abrirLog(desfecho=''){setResponsavelGestao('');setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setBusca('');setLogDesfecho(desfecho);setModoCarteira('log');setAba('Carteira');recorte()}
   function abrirRecorte(selecao){setRecorteLote(selecao);setModoCarteira('ativos');setSoNovos(false);setSoDestaque(false);setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setVisao('lista');setAba('Carteira');recorte()}
   async function alternarDestaque(caso) {
     if (ocupado) return
@@ -442,6 +471,12 @@ function CRM({usuario,conta}) {
       totalCiclos:data.total_ciclos||1,
       ultimoDesfecho:data.ultimo_desfecho||null,
       reaberturaBloqueadaAte:data.reabertura_bloqueada_ate||null,
+      vistoEm:data.visto_em||null,
+      ultimoContatoEm:data.ultimo_contato_em||null,
+      ultimoContatoPorNome:data.ultimo_contato_por_nome||null,
+      ultimoContatoResultado:data.ultimo_contato_resultado||null,
+      ultimoAcessoEm:data.ultimo_acesso_em||null,
+      ultimoAcessoPorNome:data.ultimo_acesso_por_nome||null,
     }
     const [e,c]=await Promise.all([
       lerHistorico(()=>db.from('evolucao_semanal').select('semana,prioridade,indicadores').eq('caso_id',casoId).order('semana',{ascending:false})),
@@ -461,7 +496,7 @@ function CRM({usuario,conta}) {
       ])
       if (origem.error && !hist.evolucao.length && !hist.contatos.length && !hist.eventos.length) throw origem.error
       if (!origem.data && !hist.evolucao.length && !hist.contatos.length && !hist.eventos.length) throw Error('O caso não está mais disponível para sua conta.')
-      if(central.pronto && caso.responsavel_id===usuario && !caso.visto_em){
+      if(central.pronto){
         const {error}=await db.rpc('marcar_caso_visto',{p_id:caso.id})
         if(!error){reler(v=>v+1);central.atualizar()}
       }
@@ -474,6 +509,12 @@ function CRM({usuario,conta}) {
             totalCiclos:hist.totalCiclos,
             ultimoDesfecho:hist.ultimoDesfecho,
             reaberturaBloqueadaAte:hist.reaberturaBloqueadaAte,
+            vistoEm:hist.vistoEm||(caso.responsavel_id===usuario?new Date().toISOString():caso.visto_em||null),
+            ultimoContatoEm:hist.ultimoContatoEm||caso.ultimo_contato_em||null,
+            ultimoContatoPorNome:hist.ultimoContatoPorNome||null,
+            ultimoContatoResultado:hist.ultimoContatoResultado||caso.ultimo_contato_resultado||null,
+            ultimoAcessoEm:new Date().toISOString(),
+            ultimoAcessoPorNome:perfil?.nome||null,
             casoAtivo:ativoRes?.error?null:ativoRes?.data||null,
           }
         : atual)
@@ -584,7 +625,7 @@ function CRM({usuario,conta}) {
         </div>}
       </div>}
       {!centralAberta && carregando && exibidas.length>0 && <span className="atualizacao-discreta" role="status">Atualizando dados…</span>}
-      {aba==='Perfil'?null:aba==='Administração'&&eAdminGeral?<PainelRBAC db={db} usuario={usuario} eAdminGeral={true} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Equipes'&&podeGerirEquipes?<PainelRBAC db={db} usuario={usuario} eAdminGeral={false} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Minha equipe'&&podeMinhaEquipe?<MinhaEquipe db={db} usuario={usuario} versao={versao} abrir={abrir}/>:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Organização'&&podeOrganizacao?<EspacoAdmin db={db} equipe={equipe} versao={versao} abrir={abrir} concluido={()=>reler(v=>v+1)} podeMoverMassa={podeMoverMassa} podeDemandas={podeDemandas}/>:aba==='Dashboard'&&!podeDashboardEquipe?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'&&podeDistribuir?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte}/>:aba==='Lotes'&&podeLotes?<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} podeRemoverLote={tem('lotes.remover_historico')??supervisor}/>:<section className="panel"><p>Seu cargo não possui acesso a esta área.</p></section>) :
+      {aba==='Perfil'?null:aba==='Administração'&&eAdminGeral?<PainelRBAC db={db} usuario={usuario} eAdminGeral={true} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Equipes'&&podeGerirEquipes?<PainelRBAC db={db} usuario={usuario} eAdminGeral={false} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Minha equipe'&&podeMinhaEquipe?<MinhaEquipe db={db} usuario={usuario} versao={versao} abrir={abrir}/>:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Organização'&&podeOrganizacao?<EspacoAdmin db={db} equipe={equipe} versao={versao} abrir={abrir} concluido={()=>reler(v=>v+1)} podeMoverMassa={podeMoverMassa} podeDemandas={podeDemandas}/>:aba==='Dashboard'&&!podeDashboardEquipe?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} abrirLog={abrirLog} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'&&podeDistribuir?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} abrirLog={abrirLog}/>:aba==='Lotes'&&podeLotes?<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} podeRemoverLote={tem('lotes.remover_historico')??supervisor}/>:<section className="panel"><p>Seu cargo não possui acesso a esta área.</p></section>) :
       carregando && exibidas.length===0 ? <p role="status">Carregando carteira…</p> :
         aba==='Acessos' && podeAcessos ? <>{podeAprovar&&<section className="panel"><h2>Cadastros aguardando aprovação</h2>
           {pedidos.length===0 && <p>Nenhum cadastro com e-mail confirmado aguardando aprovação.</p>}
@@ -613,7 +654,7 @@ function CRM({usuario,conta}) {
           <Paginacao coluna={c} mudar={p=>setPaginas({retornos:p})}/></div>)}
         </section> :
         aba==='Dashboard' ? <>
-          <PainelAtendimentos db={db} versao={versao} equipe={equipe} abrir={abrir}
+          <PainelAtendimentos db={db} versao={versao} equipe={equipe} abrir={abrir} abrirLog={abrirLog}
             verCarteira={id=>{setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setFiltro(id);setAba('Carteira');recorte()}}
             gerenciar={id=>{navegar('Distribuição');setResponsavelGestao(id)}}
             irParaNovos={()=>navegar('Novos entregadores')}/>
@@ -670,16 +711,19 @@ function CRM({usuario,conta}) {
         visao==='lista' ? <section className="panel"><h2>Carteira de acompanhamento</h2>
           {exibidas.length===0 ? <div className="estado-vazio"><p>{erro ? 'Não foi possível carregar a carteira.' : 'Nenhum caso disponível para este recorte.'}</p><button type="button" onClick={()=>{setErro('');reler(v=>v+1)}}>Tentar novamente</button></div> :
           exibidas.map(c=><div className="table" key={c.etapa}><table className="carteira-lista"><thead><tr>
-            {['Caso / entregador','Entrada','Praça / subpraça','Motivo de entrada','Prioridade de entrada','Etapa','Responsável','Retorno','Última semana','Prioridade atual','Atribuído em'].map(t=><th scope="col" key={t}>{t}</th>)}
+            {['Caso / entregador','Entrada','Praça / subpraça','Motivo de entrada','Prioridade atual','Etapa','Responsável','Visualização','Últ. contato','Últ. abertura','Retorno'].map(t=><th scope="col" key={t}>{t}</th>)}
           </tr></thead><tbody>{c.casos.map(item=>{
             const atual=item.evolucao_semanal?.[0]
             const tendencia=tendenciaSemanal(item.evolucao_semanal)
             const destacado=emDestaque(item)
             const nome=equipe.find(p=>p.id===item.responsavel_id)?.nome || (item.responsavel_id===usuario?perfil.nome:item.responsavel_id?'Atribuído':'Sem responsável')
-            return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}{central.pronto&&item.atribuido_em&&!item.visto_em&&<span className="badge badge-novo">Novo</span>}</th>
+            return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}</th>
               <td>{item.semana_entrada}</td><td>{item.praca}{item.subpraca && <small className="block">{item.subpraca}</small>}</td><td>{item.motivo}</td>
-              <td><Badge valor={item.prioridade}/></td><td><Badge valor={etapas[item.etapa]}/></td><td>{nome}</td><td>{dataBR(item.proximo_contato)}</td>
-              <td>{item.ultima_semana||atual?.semana || '—'}</td><td><Badge valor={item.prioridade_atual||atual?.prioridade}/></td><td>{item.atribuido_em?new Date(item.atribuido_em).toLocaleDateString('pt-BR'):'—'}</td>
+              <td><Badge valor={item.prioridade_atual||atual?.prioridade||item.prioridade}/></td><td><Badge valor={etapas[item.etapa]}/></td><td>{nome}</td>
+              <td>{item.visto_em?<span className="badge badge-lido"><Eye size={12} strokeWidth={1.5} aria-hidden="true"/> Visualizado</span>:item.responsavel_id?<span className="badge badge-nao-lido"><EyeOff size={12} strokeWidth={1.5} aria-hidden="true"/> Não visualizado</span>:<small className="texto-suave">—</small>}</td>
+              <td>{item.ultimo_contato_em?dataCurta(item.ultimo_contato_em):<small className="texto-suave">Sem contato</small>}</td>
+              <td>{item.ultimo_acesso_em?dataHoraCurta(item.ultimo_acesso_em):<small className="texto-suave">Nunca aberto</small>}</td>
+              <td>{dataBR(item.proximo_contato)}</td>
             </tr>
           })}</tbody></table><Paginacao coluna={c} mudar={p=>setPaginas({lista:p})}/></div>)}
         </section> :
@@ -737,8 +781,9 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
         mover(arrastado.id,c.etapa)
         limpar()
       }}>
-      <header className="kanban-col-header"><h2>{etapas[c.etapa]}</h2><small>{c.total}</small></header>
+      <header className="kanban-col-header"><h2>{colunasKanban[c.etapa]||etapas[c.etapa]}</h2><small>{c.total}</small></header>
       <div className="kanban-col-body">
+        {c.etapa==='monitoramento' && c.casos.length>0 && <small className="kanban-col-nota">Em recuperação e histórico insuficiente</small>}
         {c.casos.map(item=>{
           const tendencia=tendenciaSemanal(item.evolucao_semanal)
           const destacado=emDestaque(item)
@@ -747,6 +792,7 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
           const responsavel=nomeResponsavel(item.responsavel_id)
           const semDono=responsavel==='Sem responsável'
           const prazoSituacao=item.proximo_contato?(item.proximo_contato<hoje()?'vencido':item.proximo_contato===hoje()?'hoje':'agendado'):''
+          const lido=!!item.visto_em
           return <article key={item.id} className="kanban-card"
             data-arrastando={arrastado?.id===item.id}
             draggable={!ocupado}
@@ -761,15 +807,20 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
               <div className="kanban-card-flags">
                 {destacado&&<span className="badge badge-destaque">Destaque</span>}
                 {tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}
-                {item.atribuido_em&&!item.visto_em&&<span className="badge badge-novo">Novo</span>}
+                {lido?<span className="badge badge-lido" title="Visualizado pelo responsável"><Eye size={12} strokeWidth={1.5} aria-hidden="true"/> Visto</span>:item.responsavel_id?<span className="badge badge-nao-lido" title="Ainda não visualizado"><EyeOff size={12} strokeWidth={1.5} aria-hidden="true"/> Não visto</span>:null}
               </div>
             </div>
             <h3 className="kanban-card-titulo" title={item.nome_entregador || item.motivo}>{item.nome_entregador || item.motivo || 'Sem sinalização'}</h3>
             <p className="kanban-motivo" title={(item.nome_entregador?item.motivo+' · ':'')+item.praca}>{item.nome_entregador ? item.motivo+' · '+item.praca : item.praca}</p>
             <div className="kanban-tags">
               <span className="kanban-tag" title="Prioridade atual"><span className={'kanban-tag-bar bar-'+prioChave}/>{prio==='Media'?'Média':prio==='Reativacao'?'Reativação':prio}</span>
+              {c.etapa==='monitoramento' && <span className="kanban-tag">{etapas[item.etapa]}</span>}
               <span className="kanban-tag" title="Semana de atualização">{item.ultima_semana||item.semana_entrada}</span>
               {item.proximo_contato && <span className={'kanban-tag kanban-tag-prazo prazo-'+prazoSituacao} title="Próximo contato"><Calendar size={12} strokeWidth={1.5} aria-hidden="true"/>{dataBR(item.proximo_contato).slice(0,5)}</span>}
+            </div>
+            <div className="kanban-atividade">
+              <span className="kanban-atividade-item" title="Último contato"><MessageCircle size={12} strokeWidth={1.5} aria-hidden="true"/>{item.ultimo_contato_em?'Cont.: '+dataCurta(item.ultimo_contato_em):'Sem contato'}</span>
+              <span className="kanban-atividade-item" title="Última abertura do chat"><Clock size={12} strokeWidth={1.5} aria-hidden="true"/>{item.ultimo_acesso_em?'Aberto: '+dataHoraCurta(item.ultimo_acesso_em):'Nunca aberto'}</span>
             </div>
             <footer className="kanban-rodape">
               <span className={'kanban-dono'+(semDono?' sem-dono':'')} title={responsavel}><User size={14} strokeWidth={1.5} aria-hidden="true"/><span>{responsavel}</span></span>
@@ -794,7 +845,7 @@ function Paginacao({coluna,mudar}) {
   </div>
 }
 
-function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
+function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,vistoEm,ultimoContatoEm,ultimoContatoPorNome,ultimoContatoResultado,ultimoAcessoEm,ultimoAcessoPorNome,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
   const [acao,setAcao]=useState('manter')
   const [copiaNumero,setCopiaNumero]=useState('')
   const ultima=evolucao[0]
@@ -850,7 +901,16 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
     </article>}
     <h3>Identificação e contexto</h3>
     <dl className="dados-driver">
-      {[['Entregador',origem.NomeDriver || caso.nome_entregador],['UUID',caso.entregador_id],['Praça',caso.praca],['Subpraça',origem['Subpraça Principal']],['Próximo contato',dataBR(caso.proximo_contato)]].map(([rotulo,valor])=><div key={rotulo}><dt>{rotulo}</dt><dd>{valor || '—'}</dd></div>)}
+      {[
+        ['Entregador',origem.NomeDriver || caso.nome_entregador],
+        ['UUID',caso.entregador_id],
+        ['Praça',caso.praca],
+        ['Subpraça',origem['Subpraça Principal']],
+        ['Próximo contato',dataBR(caso.proximo_contato)],
+        ['Visualização',vistoEm?'Visualizado em '+dataHoraCurta(vistoEm):caso.responsavel_id?'Ainda não visualizado':'Sem responsável'],
+        ['Último contato',ultimoContatoEm?dataHoraCurta(ultimoContatoEm)+(ultimoContatoPorNome?' · '+ultimoContatoPorNome:'')+(ultimoContatoResultado?' · '+ultimoContatoResultado:''):'Nenhum contato registrado'],
+        ['Última abertura do chat',ultimoAcessoEm?dataHoraCurta(ultimoAcessoEm)+(ultimoAcessoPorNome?' · '+ultimoAcessoPorNome:''):'Nunca aberto'],
+      ].map(([rotulo,valor])=><div key={rotulo}><dt>{rotulo}</dt><dd>{valor || '—'}</dd></div>)}
     </dl>
     {caso.aberto && <article><h3>Pergunta sugerida para o atendimento</h3><p>{pergunta}</p>
       {contatos[0] && <p>Último contato · {contatos[0].resultado}</p>}

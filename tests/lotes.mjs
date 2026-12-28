@@ -675,4 +675,101 @@ assert.equal(retro.prioridade,'Media')
 assert.equal(retro.motivo,'Queda moderada')
 
 console.log('PASS: Fase 1 ciclo de vida (Monitoramento 1A, semana Parcial bloqueada, quarentena 2A + unlock celular, limbo na reabertura, zumbi saiu_base, pegar_caso_aberto, meu_log_de_casos, eventos_caso, crédito 3A desacoplado e métricas únicas).')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003400_inativo_longo_e_atividade_card.sql',repo),'utf8'))
+
+const mkLinhaInat=(semana,uuid,prio,sinal,semInat,horas='0',pedidos='0')=>{
+  const colunas=Array(26).fill('')
+  colunas[0]=semana; colunas[1]=uuid; colunas[2]='SAO PAULO'; colunas[3]='Centro'
+  colunas[4]=sinal; colunas[5]=prio; colunas[6]=horas; colunas[8]=String(semInat); colunas[10]=pedidos
+  return {semana,entregador_id:uuid,nome_entregador:'Driver '+uuid,praca:'SAO PAULO',colunas}
+}
+
+// 1. Cria 4 casos W50 (4-8 sem. fica aberto; 9+ sem. com retorno/contato recente fica protegido; 9+ sem. sem proteção sai!)
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W50',JSON.stringify([
+  mkLinhaInat('2026-W50','inat-novo-4a8','Reativacao','Inatividade prolongada',5),
+  mkLinhaInat('2026-W50','inat-sai','Reativacao','Inatividade prolongada',8),
+  mkLinhaInat('2026-W50','inat-prot-ret','Reativacao','Inatividade prolongada',8),
+  mkLinhaInat('2026-W50','inat-prot-cont','Reativacao','Inatividade prolongada',8),
+  mkLinhaInat('2026-W50','inat-mon-aviso','Alta','Inatividade recente',1),
+])])
+const idInat=Object.fromEntries((await query("select id,entregador_id from public.casos where entregador_id like 'inat-%'")).map(r=>[r.entregador_id,r.id]))
+
+await as(supervisor)
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([
+  {id:idInat['inat-sai'],responsavel_id:null},
+  {id:idInat['inat-prot-ret'],responsavel_id:null},
+  {id:idInat['inat-prot-cont'],responsavel_id:null},
+  {id:idInat['inat-mon-aviso'],responsavel_id:null},
+]),colabLife,'Lote 9+'])
+
+// Supervisor abre caso não visto: atualiza ultimo_acesso_em, mas NÃO limpa visto_em do responsável!
+await query('select marcar_caso_visto($1)',[idInat['inat-sai']])
+await db.exec('reset role')
+let rowVisto=(await query('select visto_em,ultimo_acesso_em,ultimo_acesso_por from public.casos where id=$1',[idInat['inat-sai']]))[0]
+assert.equal(rowVisto.visto_em,null,'Supervisor abrir não pode marcar como visto pelo responsável')
+assert.ok(rowVisto.ultimo_acesso_em && rowVisto.ultimo_acesso_por===supervisor)
+
+// Responsável abre o caso: marca visto_em e atualiza ultimo_acesso_por
+await as(colabLife)
+await query('select marcar_caso_visto($1)',[idInat['inat-sai']])
+await db.exec('reset role')
+rowVisto=(await query('select visto_em,ultimo_acesso_em,ultimo_acesso_por from public.casos where id=$1',[idInat['inat-sai']]))[0]
+assert.ok(rowVisto.visto_em && rowVisto.ultimo_acesso_por===colabLife)
+
+// Protege inat-prot-ret (retorno futuro) e inat-prot-cont (contato recente -> trigger atualiza ultimo_contato_*)
+await as(colabLife)
+await query("select registrar_contato($1,'WhatsApp','Solicitou retorno','Ligar depois','agendar',(now() at time zone 'America/Sao_Paulo')::date + 5,'aguardando',null)",[idInat['inat-prot-ret']])
+await query("select registrar_contato($1,'WhatsApp','Sem resposta','Tentativa hoje','manter',null,'em_contato',null)",[idInat['inat-prot-cont']])
+await db.exec('reset role')
+const rowCont=(await query('select ultimo_contato_em,ultimo_contato_por,ultimo_contato_resultado from public.casos where id=$1',[idInat['inat-prot-cont']]))[0]
+assert.ok(rowCont.ultimo_contato_em && rowCont.ultimo_contato_por===colabLife && rowCont.ultimo_contato_resultado==='Sem resposta')
+
+// 2. W52 fechada:
+//    - inat-chega-9 (novo com 9+ sem.) NÃO cria caso
+//    - inat-sai (sem proteção) vira inativo_longo + notifica colabLife (saida_inativo)
+//    - inat-prot-ret e inat-prot-cont FICAM abertos!
+//    - inat-mon-aviso vira saiu_monitoramento + notifica colabLife (saida_monitoramento)
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W52',JSON.stringify([
+  mkLinhaInat('2026-W52','inat-chega-9','Reativacao','Inatividade prolongada',10),
+  mkLinhaInat('2026-W52','inat-novo-4a8','Reativacao','Inatividade prolongada',7),
+  mkLinhaInat('2026-W52','inat-sai','Reativacao','Inatividade prolongada',10),
+  mkLinhaInat('2026-W52','inat-prot-ret','Reativacao','Inatividade prolongada',10),
+  mkLinhaInat('2026-W52','inat-prot-cont','Reativacao','Inatividade prolongada',10),
+  mkLinhaInat('2026-W52','inat-mon-aviso','Monitoramento','Monitoramento',0,'12','14'),
+])])
+assert.equal((await query("select count(*)::int n from public.casos where entregador_id='inat-chega-9'"))[0].n,0,'9+ sem. novo não cria caso')
+const chkInat=async drv=>(await query('select aberto,etapa,ultimo_desfecho,responsavel_id from public.casos where id=$1',[idInat[drv]]))[0]
+assert.equal((await chkInat('inat-novo-4a8')).aberto,true,'4-8 sem. fica aberto em Reativacao')
+assert.deepEqual(await chkInat('inat-sai'),{aberto:false,etapa:'encerrado',ultimo_desfecho:'inativo_longo',responsavel_id:null})
+assert.equal((await chkInat('inat-prot-ret')).aberto,true,'Retorno futuro protege contra inativo_longo')
+assert.equal((await chkInat('inat-prot-cont')).aberto,true,'Contato nos últimos 7 dias protege contra inativo_longo')
+assert.deepEqual(await chkInat('inat-mon-aviso'),{aberto:false,etapa:'encerrado',ultimo_desfecho:'saiu_monitoramento',responsavel_id:null})
+
+// Verifica avisos consolidados em public.novidades
+const tiposNov=(await query("select tipo from public.novidades where destinatario_id=$1 and semana='2026-W52' order by tipo",[colabLife])).map(r=>r.tipo)
+assert.ok(tiposNov.includes('saida_inativo') && tiposNov.includes('saida_monitoramento'),'Deve criar avisos consolidados de saída automática')
+
+// 3. Verifica resumo_fila_distribuicao + saidas_automaticas no Dashboard + filtro Log inativo_longo + historico atividade
+await as(supervisor)
+const mix=(await query("select resumo_fila_distribuicao('SAO PAULO','livre',null,null) d"))[0].d
+assert.ok(mix.total>=1 && mix.em_recuperacao>=1 && mix.historico_insuficiente>=1 && mix.reativacao>=1)
+const dashSaidas=(await query("select painel_atendimentos('2026-12-21'::date, $1, 'SAO PAULO', null) d",[colabLife]))[0].d
+assert.equal(dashSaidas.saidas_automaticas.inativo_longo,1)
+assert.equal(dashSaidas.saidas_automaticas.saiu_monitoramento,1)
+await as(colabLife)
+const logInat=(await query("select meu_log_de_casos(0,null,'inativo_longo') d"))[0].d
+assert.equal(logInat.itens.length,1)
+assert.equal(logInat.itens[0].id,idInat['inat-sai'])
+const histAtiv=(await query('select historico_completo_entregador($1) d',[idInat['inat-sai']]))[0].d
+assert.ok(histAtiv.ultimo_acesso_em && histAtiv.ultimo_acesso_por_nome,'Última abertura preservada no histórico mesmo após ir para o Log')
+await query('select marcar_caso_visto($1)',[idInat['inat-prot-cont']])
+const histOpen=(await query('select historico_completo_entregador($1) d',[idInat['inat-prot-cont']]))[0].d
+assert.ok(histOpen.visto_em && histOpen.ultimo_contato_em && histOpen.ultimo_acesso_em && histOpen.ultimo_acesso_por_nome)
+const insSaidas=(await query("select resumo_semanal_insights('2026-12-21'::date, null, 'SAO PAULO', null) d"))[0].d
+assert.equal(insSaidas.saidas_automaticas.inativo_longo,1)
+assert.equal(insSaidas.saidas_automaticas.saiu_monitoramento,1)
+
+console.log('PASS: Fase 1.5 (Inativo longo 9+ sem. com proteção de tratativa, avisos consolidados, mix da distribuição, saidas_automaticas nos relatórios e atividade real do card).')
 await db.close()
