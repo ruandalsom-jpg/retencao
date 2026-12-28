@@ -19,24 +19,31 @@ function Badge({ valor }) {
   return <span className={'badge badge-' + chave}>{{ media: 'Média', reativacao: 'Reativação' }[chave] || valor || '—'}</span>
 }
 
-export function EspacoAdmin({ db, equipe, versao, abrir, concluido }) {
-  const [subaba, setSubaba] = useState('mover')
+export function EspacoAdmin({ db, equipe, versao, abrir, concluido, podeMoverMassa = true, podeDemandas = true }) {
+  const [subaba, setSubaba] = useState(podeMoverMassa ? 'mover' : 'demandas')
+  const abaAtiva = subaba === 'mover' && !podeMoverMassa ? 'demandas' : subaba === 'demandas' && !podeDemandas ? 'mover' : subaba
 
   return (
     <section className="admin-workspace">
-      <div className="toolbar visualizacao admin-subabas" aria-label="Ferramentas do supervisor">
-        <button type="button" aria-pressed={subaba === 'mover'} onClick={() => setSubaba('mover')}>
-          <ArrowRightLeft size={15} aria-hidden="true" /> Mover casos em massa
-        </button>
-        <button type="button" aria-pressed={subaba === 'demandas'} onClick={() => setSubaba('demandas')}>
-          <ClipboardList size={15} aria-hidden="true" /> Quadro de demandas
-        </button>
+      <div className="toolbar visualizacao admin-subabas" aria-label="Ferramentas de gestão">
+        {podeMoverMassa && (
+          <button type="button" aria-pressed={abaAtiva === 'mover'} onClick={() => setSubaba('mover')}>
+            <ArrowRightLeft size={15} aria-hidden="true" /> Mover casos em massa
+          </button>
+        )}
+        {podeDemandas && (
+          <button type="button" aria-pressed={abaAtiva === 'demandas'} onClick={() => setSubaba('demandas')}>
+            <ClipboardList size={15} aria-hidden="true" /> Quadro de demandas
+          </button>
+        )}
       </div>
 
-      {subaba === 'mover' ? (
+      {abaAtiva === 'mover' && podeMoverMassa ? (
         <MovimentacaoMassa db={db} versaoExterna={versao} abrir={abrir} concluido={concluido} />
-      ) : (
+      ) : podeDemandas ? (
         <QuadroDemandas db={db} equipe={equipe} />
+      ) : (
+        <section className="panel"><p>Seu cargo não possui permissão para esta área.</p></section>
       )}
     </section>
   )

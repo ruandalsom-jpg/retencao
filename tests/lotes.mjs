@@ -354,4 +354,73 @@ assert.ok(!(await query('select * from carga_colaboradores()')).some(c=>c.id===o
 await query('select reativar_colaborador($1)',[outro])
 assert.ok((await query('select * from carga_colaboradores()')).some(c=>c.id===outro))
 console.log('PASS: remoção (desativação) segura de colaborador libera casos abertos, bloqueia RLS e permite reativação.')
+
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228002900_rbac_e_equipes.sql',repo),'utf8'))
+const adminGeral='00000000-0000-4000-8000-000000000090'
+const liderA='00000000-0000-4000-8000-000000000091'
+const colabA='00000000-0000-4000-8000-000000000092'
+const colabB='00000000-0000-4000-8000-000000000093'
+await db.exec(`
+  insert into auth.users values('${adminGeral}'),('${liderA}'),('${colabA}'),('${colabB}');
+  insert into public.colaboradores(id,nome,papel) values
+    ('${adminGeral}','Admin Geral','admin_geral'),
+    ('${liderA}','Líder Alpha','lider_equipe'),
+    ('${colabA}','Membro Alpha','colaborador'),
+    ('${colabB}','Membro Beta','colaborador');
+  insert into public.casos(id,entregador_id,semana_entrada,praca,motivo,prioridade,responsavel_id) values
+    ('RBAC-A1','drv-rbac-a1','2026-W47','SP','Inatividade recente','Alta','${colabA}'),
+    ('RBAC-B1','drv-rbac-b1','2026-W47','RJ','Inatividade recente','Alta','${colabB}'),
+    ('RBAC-L1','drv-rbac-l1','2026-W47','SP','Queda moderada','Média',null);
+  insert into public.evolucao_semanal(caso_id,semana,prioridade,indicadores) values
+    ('RBAC-A1','2026-W47','Alta','{"horas_online":"0","pedidos":"0"}'),
+    ('RBAC-B1','2026-W47','Alta','{"horas_online":"0","pedidos":"0"}');
+`)
+// Supervisor comum NÃO acessa painel RBAC nem pode promover para admin_geral
+await as(supervisor)
+await assert.rejects(query('select admin_listar_rbac()'),/Administrador Geral/)
+await assert.rejects(query("select salvar_cargo('hack','Hack','','todos',array['rbac.admin'])"),/Administrador Geral/)
+await assert.rejects(query("select alterar_papel_colaborador($1,'admin_geral','colaborador')",[colabB]),/Administrador Geral/)
+await assert.rejects(query("select desativar_colaborador($1,true)",[adminGeral]),/Administrador Geral/)
+// Admin Geral cria cargo customizado e monta 2 equipes
+await as(adminGeral)
+const listaRbac=(await query('select admin_listar_rbac() d'))[0].d
+assert.ok(listaRbac.permissoes.length>=20)
+assert.ok(listaRbac.cargos.some(c=>c.codigo==='admin_geral'))
+await query("select salvar_cargo('coord_reg','Coordenador Regional','Teste','equipe',array['carteira.ver','equipe.ver','dashboard.equipe','rbac.admin'])")
+const coordPerms=(await query("select array_agg(permissao_chave) p from cargo_permissoes where cargo_codigo='coord_reg'"))[0].p
+assert.ok(!coordPerms.includes('rbac.admin'))
+await assert.rejects(query("select excluir_cargo('supervisor')"),/sistema/)
+const eqAlpha=(await query("select salvar_equipe(null,'Equipe Alpha','SP',$1,array[$2]::uuid[]) id",[liderA,colabA]))[0].id
+await query("select salvar_equipe(null,'Equipe Beta','RJ',null,array[$1]::uuid[])",[colabB])
+// Colaborador Alpha vê colega Alpha via Minha Equipe (mas NÃO vê Beta e NÃO edita caso de outro)
+await as(colabA)
+const infoEqA=(await query('select dados_minha_equipe() d'))[0].d
+assert.equal(infoEqA.equipe.nome,'Equipe Alpha')
+assert.equal(infoEqA.membros.length,2)
+await as(liderA)
+const visiveisLiderA=(await query("select id from casos where id in ('RBAC-A1','RBAC-B1','RBAC-L1') order by id")).map(r=>r.id)
+assert.deepEqual(visiveisLiderA,['RBAC-A1','RBAC-L1'])
+const cargaLiderA=(await query('select id from carga_colaboradores()')).map(r=>r.id)
+assert.ok(cargaLiderA.includes(colabA)&&cargaLiderA.includes(liderA)&&!cargaLiderA.includes(colabB))
+await assert.rejects(query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([{id:'RBAC-L1',responsavel_id:null}]),colabB,'Fora da equipe']),/sua equipe/)
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([{id:'RBAC-L1',responsavel_id:null}]),colabA,'Dentro da equipe'])
+// Colega da mesma equipe consegue VER caso do outro em Minha equipe (somente leitura)
+await as(adminGeral)
+await query("select definir_equipe_colaborador($1,$2)",[samuel,eqAlpha])
+await as(samuel)
+const casosVistosSamuel=(await query("select id from casos where id in ('RBAC-A1','RBAC-B1')")).map(r=>r.id)
+assert.deepEqual(casosVistosSamuel,['RBAC-A1'])
+const histA1=(await query("select historico_completo_entregador('RBAC-A1') d"))[0].d
+assert.equal(histA1.evolucao.length,1)
+await assert.rejects(query("select mover_caso('RBAC-A1','em_contato')"),/permissão/)
+await assert.rejects(query("select registrar_contato('RBAC-A1','WhatsApp','Respondeu','Teste','manter',null,'em_contato',null)"),/permissão/)
+await assert.rejects(query("select alternar_destaque('RBAC-A1',true)"),/permissão/)
+// Exclusão de cargo customizado sem usuários
+await as(adminGeral)
+await query("select excluir_cargo('coord_reg')")
+// Proteção contra remover rbac.admin do admin_geral
+await query("select salvar_cargo('admin_geral','Administrador Geral','Total','todos',array[]::text[])")
+assert.equal((await query('select e_admin_geral() ok'))[0].ok,true)
+console.log('PASS: RBAC dinâmico (cargos, checklist sem escalonamento, trava admin_geral), Equipes (1 líder + colaboradores), Minha equipe (leitura compartilhada sem edição) e escopo equipe na distribuição.')
 await db.close()

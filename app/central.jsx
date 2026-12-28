@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Avatar } from './perfil'
-import { Columns3, CalendarClock, Bell, UsersRound, Archive, LayoutDashboard, ShieldCheck, PanelLeftClose, PanelLeftOpen, ListTodo, UserPlus, ClipboardList } from 'lucide-react'
+import { Columns3, CalendarClock, Bell, UsersRound, Archive, LayoutDashboard, ShieldCheck, PanelLeftClose, PanelLeftOpen, ListTodo, UserPlus, ClipboardList, Users, Shield } from 'lucide-react'
 
 const campos='id,entregador_id,motivo,prioridade,prioridade_atual,semana_entrada,ultima_semana,praca,responsavel_id,aberto,etapa,proximo_contato,atribuido_em,visto_em,nome_entregador:dados_origem->>NomeDriver'
 const motivosPadrao=['Queda critica','Inatividade recente','Inatividade recorrente','Queda moderada','Inatividade prolongada','Em recuperacao','Historico insuficiente','Monitoramento']
@@ -38,22 +38,51 @@ export function useCentral(db,perfil,versao) {
   return {...estado,atualizar:()=>atualizar(v=>v+1)}
 }
 
-export function MenuLateral({perfil,aba,navegar,resumo,foto}) {
+export function MenuLateral({perfil,acesso,aba,navegar,resumo,foto}) {
   const [recolhido,setRecolhido]=useState(false)
+  const tem=chave=>acesso?.permissoes?acesso.permissoes.includes(chave)||acesso.e_admin_geral:null
+  const fallbackSup=['supervisor','analista_dados'].includes(perfil.papel)
+  const escopo=acesso?.escopo||(fallbackSup?'todos':'proprios')
+  const verMeuDia=tem('meu_dia.ver')??true
+  const verCarteira=tem('carteira.ver')??true
+  const verNotificacoes=tem('notificacoes.ver')??true
+  const verMinhaEquipe=tem('equipe.ver')??false
+  const verDistribuicao=tem('distribuicao.ver')??fallbackSup
+  const verOrganizacao=(tem('massa.mover')||tem('demandas.gerir'))??fallbackSup
+  const verLotes=tem('lotes.ver')??fallbackSup
+  const verDashEquipe=(tem('dashboard.equipe')??fallbackSup)&&escopo!=='proprios'
+  const verMeuResumo=tem('resumo.proprio')??(!fallbackSup)
+  const verAcessos=(tem('acessos.aprovar')||tem('acessos.gerir_papeis')||tem('acessos.desativar_reativar'))??fallbackSup
+  const verRBAC=Boolean(acesso?.e_admin_geral)
+
+  const itensAcomp=[
+    ...(verMeuDia?[['Meu dia',ListTodo,'Meu dia']]:[]),
+    ...(verCarteira?[['Carteira',Columns3,'Carteira',resumo?.novos],['Retornos',CalendarClock,'Retornos',resumo?.retornos]]:[]),
+    ...(verMinhaEquipe?[['Minha equipe',Users,'Minha equipe']]:[]),
+    ...(verNotificacoes?[['Novidades',Bell,'Notificações',resumo?.novidades]]:[]),
+  ]
+  const itensGestao=[
+    ...(verDistribuicao?[['Distribuição',UsersRound,'Distribuir casos']]:[]),
+    ...(verOrganizacao?[['Organização',ClipboardList,'Demandas e Mover']]:[]),
+    ...(verLotes?[['Lotes',Archive,'Histórico de lotes']]:[]),
+    ...(verDashEquipe?[['Dashboard',LayoutDashboard,'Dashboard']]:verMeuResumo?[['Dashboard',LayoutDashboard,'Meu resumo']]:[]),
+    ...(verAcessos?[['Acessos',ShieldCheck,'Acessos']]:[]),
+    ...(verRBAC?[['Administração',Shield,'Administração']]:[]),
+  ]
+  const mostrarGrupoGestao=verDistribuicao||verOrganizacao||verLotes||verDashEquipe||verAcessos||verRBAC
+  const primeiroGestao=itensGestao[0]?.[0]
+
   return <aside className={'menu-lateral'+(recolhido?' recolhido':'')}>
     <div className="menu-marca"><span className="logo-sistema"><img src="/logo.png" alt="Logo CR"/></span><div className="menu-texto"><b>Retenção de Frota</b><small>Operação e relacionamento</small></div></div>
     <button className="recolher-menu" onClick={()=>setRecolhido(!recolhido)} aria-label={recolhido?'Expandir menu':'Recolher menu'} aria-expanded={!recolhido}>{recolhido?<PanelLeftOpen size={16} strokeWidth={1.5}/>:<PanelLeftClose size={16} strokeWidth={1.5}/>}</button>
     <nav aria-label="Navegação principal">
       <small className="menu-grupo menu-texto">Acompanhamento</small>
-      {[['Meu dia',ListTodo,'Meu dia'],['Carteira',Columns3,'Carteira',resumo?.novos],['Retornos',CalendarClock,'Retornos',resumo?.retornos],['Novidades',Bell,'Notificações',resumo?.novidades],
-        ...(['supervisor','analista_dados'].includes(perfil.papel)
-          ? [['Distribuição',UsersRound,'Distribuir casos'],['Organização',ClipboardList,'Demandas e Mover'],['Lotes',Archive,'Histórico de lotes'],['Dashboard',LayoutDashboard,'Dashboard'],['Acessos',ShieldCheck,'Acessos']]
-          : [['Dashboard',LayoutDashboard,'Meu resumo']])].map(([id,Icone,nome,numero])=><div key={id}>
-          {id==='Distribuição' && <small className="menu-grupo menu-texto">Gestão</small>}
-          <button aria-label={nome+(numero?' · '+numero:'')} title={recolhido?nome:undefined} aria-current={aba===id?'page':undefined} onClick={()=>navegar(id)}><Icone size={16} strokeWidth={1.5} aria-hidden="true"/><span className="menu-texto">{nome}</span>{numero>0 && <span className="menu-contador">{n(numero)}</span>}</button>
-        </div>)}
+      {[...itensAcomp,...itensGestao].map(([id,Icone,nome,numero])=><div key={id}>
+        {mostrarGrupoGestao && id===primeiroGestao && <small className="menu-grupo menu-texto">Gestão</small>}
+        <button aria-label={nome+(numero?' · '+numero:'')} title={recolhido?nome:undefined} aria-current={aba===id?'page':undefined} onClick={()=>navegar(id)}><Icone size={16} strokeWidth={1.5} aria-hidden="true"/><span className="menu-texto">{nome}</span>{numero>0 && <span className="menu-contador">{n(numero)}</span>}</button>
+      </div>)}
     </nav>
-    <div className="menu-rodape"><button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil" aria-current={aba==='Perfil'?'page':undefined}><Avatar foto={foto} nome={perfil.nome}/><span className="menu-texto"><b>{perfil.nome}</b><small>Meu perfil</small></span></button></div>
+    <div className="menu-rodape"><button className="abrir-perfil" onClick={()=>navegar('Perfil')} aria-label="Abrir meu perfil" aria-current={aba==='Perfil'?'page':undefined}><Avatar foto={foto} nome={perfil.nome}/><span className="menu-texto"><b>{perfil.nome}</b><small>{acesso?.cargo_nome||'Meu perfil'}</small></span></button></div>
   </aside>
 }
 
@@ -317,8 +346,8 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
     }catch(e){setErro(e.message||'Não foi possível remover o lote.')}
     finally{setRemovendo(false)}
   }
-  const colaboradores=pessoas.filter(p=>p.papel==='colaborador')
-  const gestores=pessoas.filter(p=>['supervisor','analista_dados'].includes(p.papel))
+  const colaboradores=pessoas
+  const gestores=pessoas
   return <section className="panel"><h2>Histórico de distribuição</h2>{erro&&<p className="erro" role="alert">{erro}</p>}{aviso&&<p className="aviso" role="status">{aviso}</p>}
     <div className="toolbar filtros-central" style={{marginBottom:16}}>
       <label>Colaborador<select value={filtroDestino} onChange={e=>{setFiltroDestino(e.target.value);setPagina(0)}}><option value="">Todos</option>{colaboradores.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
@@ -342,10 +371,15 @@ export function HistoricoLotes({db,tick,atualizar,abrirRecorte}) {
   </section>
 }
 
-export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,ocupado}) {
+export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,ocupado,eAdminGeral=false,podeGerirPapeis=true,podeDesativar=true}) {
   const limite=10
   const [pagina,setPagina]=useState(0)
   const [lista,setLista]=useState([])
+  const [cargosLista,setCargosLista]=useState([
+    {codigo:'colaborador',nome:'Colaborador'},
+    {codigo:'supervisor',nome:'Supervisor'},
+    {codigo:'analista_dados',nome:'Analista de Dados'},
+  ])
   const [total,setTotal]=useState(0)
   const [carregando,setCarregando]=useState(true)
   const [erro,setErro]=useState('')
@@ -354,6 +388,14 @@ export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,oc
   const [alvoRemocao,setAlvoRemocao]=useState(null)
   const [liberarCasos,setLiberarCasos]=useState(true)
   const dialogo=useRef(null)
+
+  useEffect(()=>{
+    let ativo=true
+    db.from('cargos').select('codigo,nome').order('sistema',{ascending:false}).order('nome').then(({data,error})=>{
+      if(ativo&&!error&&data?.length)setCargosLista(data)
+    })
+    return()=>{ativo=false}
+  },[db,versao])
 
   useEffect(()=>{
     if(alvoRemocao&&!dialogo.current?.open)dialogo.current?.showModal()
@@ -387,6 +429,9 @@ export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,oc
     return()=>{ativo=false}
   },[db,pagina,versao,verRemovidos])
 
+  const mapaCargos=Object.fromEntries(cargosLista.map(c=>[c.codigo,c.nome]))
+  const opcoesSelect=cargosLista.filter(c=>eAdminGeral||c.codigo!=='admin_geral')
+
   return <section className="panel">
     <div className="admin-topo">
       <h2>{verRemovidos?'Contas removidas':'Usuários aprovados'}</h2>
@@ -398,20 +443,21 @@ export function UsuariosAprovados({db,usuario,versao,alterar,remover,reativar,oc
     {erro&&<p className="erro" role="alert">{erro}</p>}
     {carregando&&<p role="status">Carregando usuários…</p>}
     {!carregando&&!erro&&!lista.length&&<p>{verRemovidos?'Nenhuma conta removida.':'Nenhum usuário aprovado nesta página.'}</p>}
-    <div className="table"><table><thead><tr><th scope="col">Nome</th><th scope="col">Papel</th>{suportaRemocao&&<th scope="col">{verRemovidos?'Removido em':'Ação'}</th>}</tr></thead>
+    <div className="table"><table><thead><tr><th scope="col">Nome</th><th scope="col">Cargo</th>{suportaRemocao&&podeDesativar&&<th scope="col">{verRemovidos?'Removido em':'Ação'}</th>}</tr></thead>
       <tbody>{lista.map(p=>{
-        const rotuloAtual=({supervisor:'Supervisor',analista_dados:'Analista de Dados',colaborador:'Colaborador'})[p.papel]||p.papel
+        const rotuloAtual=mapaCargos[p.papel]||({admin_geral:'Administrador Geral',supervisor:'Supervisor',analista_dados:'Analista de Dados',lider_equipe:'Líder de Equipe',colaborador:'Colaborador'})[p.papel]||p.papel
+        const bloqueadoAdmin=p.papel==='admin_geral'&&!eAdminGeral
         return <tr key={p.id}><th scope="row">{p.nome}{p.id===usuario&&' (você)'}</th><td>
-        {verRemovidos||p.id===usuario?rotuloAtual:<select aria-label={'Papel de '+p.nome} value={p.papel} disabled={ocupado||carregando||!!erro}
+        {verRemovidos||p.id===usuario||!podeGerirPapeis||bloqueadoAdmin?rotuloAtual:<select aria-label={'Cargo de '+p.nome} value={p.papel} disabled={ocupado||carregando||!!erro}
           onChange={e=>{
             const papel=e.target.value
-            const rotulo=({supervisor:'Supervisor',analista_dados:'Analista de Dados',colaborador:'Colaborador'})[papel]||papel
-            if(confirm('Alterar o papel de '+p.nome+' para '+rotulo+'?'))alterar(p,papel)
-          }}><option value="colaborador">Colaborador</option><option value="supervisor">Supervisor</option><option value="analista_dados">Analista de Dados</option></select>}
-      </td>{suportaRemocao&&<td>
+            const rotulo=mapaCargos[papel]||papel
+            if(confirm('Alterar o cargo de '+p.nome+' para '+rotulo+'?'))alterar(p,papel)
+          }}>{opcoesSelect.map(c=><option key={c.codigo} value={c.codigo}>{c.nome}</option>)}</select>}
+      </td>{suportaRemocao&&podeDesativar&&<td>
         {verRemovidos
-          ? <div className="toolbar"><small>{dataHora(p.desativado_em)}</small><button type="button" disabled={ocupado||carregando} onClick={()=>{if(confirm('Reativar o acesso de '+p.nome+'?'))reativar?.(p)}}>Reativar acesso</button></div>
-          : p.id!==usuario && <button type="button" disabled={ocupado||carregando} onClick={()=>{setLiberarCasos(true);setAlvoRemocao(p)}}>Remover conta</button>}
+          ? <div className="toolbar"><small>{dataHora(p.desativado_em)}</small><button type="button" disabled={ocupado||carregando||bloqueadoAdmin} onClick={()=>{if(confirm('Reativar o acesso de '+p.nome+'?'))reativar?.(p)}}>Reativar acesso</button></div>
+          : p.id!==usuario && !bloqueadoAdmin && <button type="button" disabled={ocupado||carregando} onClick={()=>{setLiberarCasos(true);setAlvoRemocao(p)}}>Remover conta</button>}
       </td>}</tr>})}</tbody>
     </table></div>
     <Paginas pagina={pagina} total={total} limite={limite} mudar={setPagina} ocupado={ocupado||carregando}/>
