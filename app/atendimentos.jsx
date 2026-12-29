@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, ArrowDownRight, EyeOff, Eye, X, Copy, Check } from 'lucide-react'
+import { ArrowUpRight, ArrowDownRight, EyeOff, Eye, X, Copy, Check, Play, CheckCircle2, AlertCircle, Calendar, Sparkles } from 'lucide-react'
 import { hoje, traduzirErro } from './operacao.mjs'
 
 function segundaFeira(data) {
@@ -242,17 +242,32 @@ function TabelaProvaEvolucao({ consulta, pagina, mudarPagina, abrirCaso }) {
 }
 
 function Fila({ casos, abrir, equipe = false }) {
-  return <div className="table"><table>
-    <thead><tr><th>Caso / entregador</th><th>Situação</th><th>Prazo</th><th>Atraso</th><th>Praça</th>{equipe && <th>Responsável</th>}</tr></thead>
+  return <div className="table"><table className="carteira-lista fila-prioridade-tabela">
+    <thead><tr><th scope="col">Entregador / Caso</th><th scope="col">Prioridade</th><th scope="col">Situação</th><th scope="col">Prazo</th><th scope="col">Atraso</th><th scope="col">Praça</th>{equipe && <th scope="col">Responsável</th>}<th scope="col">Ação</th></tr></thead>
     <tbody>{casos.map(c => {
       const situacao = c.situacao || ({ 1: 'Vencido', 2: 'Hoje', 3: 'Sem tentativa' })[c.ordem]
       const atraso = c.proximo_contato && situacao === 'Vencido'
-        ? (Date.parse(hoje()) - Date.parse(c.proximo_contato)) / 86400000 : null
+        ? Math.round((Date.parse(hoje()) - Date.parse(c.proximo_contato)) / 86400000) : null
       const nomeDriver = c.dados_origem?.NomeDriver || c.nome_entregador
-      return <tr key={c.id}><th scope="row"><button className="caso-link" onClick={() => abrir(c)}>{c.id}</button><small className="block">{nomeDriver ? nomeDriver + ' · ' + c.motivo : c.motivo}</small></th>
-        <td><span className={'badge badge-' + (situacao === 'Vencido' ? 'vencido' : situacao === 'Hoje' ? 'hoje' : '')}>{situacao}</span></td>
-        <td>{dataBR(c.proximo_contato)}</td><td>{atraso === null ? '—' : atraso + (atraso === 1 ? ' dia' : ' dias')}</td>
-        <td>{c.praca}</td>{equipe && <td>{c.responsavel}</td>}
+      const prio = formatarPrio(c.prioridade_atual || c.prioridade)
+      const prioSlug = String(c.prioridade_atual || c.prioridade || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+      return <tr key={c.id} className={'caso-linha' + (situacao === 'Vencido' ? ' tendencia-linha-piora' : situacao === 'Hoje' ? ' tendencia-linha-destaque' : '')} onClick={() => abrir(c, casos)}>
+        <th scope="row">
+          <button type="button" className="caso-link" onClick={e => { e.stopPropagation(); abrir(c, casos) }}>
+            {nomeDriver || c.id.slice(0, 12)}
+          </button>
+          <small className="block">{nomeDriver ? c.id.slice(0, 12) + ' · ' : ''}{c.motivo}</small>
+        </th>
+        <td>
+          <span className={'badge badge-' + prioSlug}>{prio}</span>
+          {c.canal_preferido && <> <span className={'badge ' + classeCanal(c.canal_preferido)}>{c.canal_preferido}</span></>}
+        </td>
+        <td><span className={'badge badge-' + (situacao === 'Vencido' ? 'vencido' : situacao === 'Hoje' ? 'hoje' : 'novo')}>{situacao}</span></td>
+        <td>{dataBR(c.proximo_contato)}</td>
+        <td>{atraso === null ? '—' : <span className="alerta-atraso">{atraso} {atraso === 1 ? 'dia' : 'dias'}</span>}</td>
+        <td>{c.praca}</td>
+        {equipe && <td>{c.responsavel}</td>}
+        <td><button type="button" className="btn-atender-fila" onClick={e => { e.stopPropagation(); abrir(c, casos) }}>Atender →</button></td>
       </tr>
     })}</tbody>
   </table></div>
@@ -260,25 +275,126 @@ function Fila({ casos, abrir, equipe = false }) {
 
 export function MeuDia({ db, versao, abrir }) {
   const [pagina, mudarPagina] = useState(0)
-  const consulta = useConsulta(db, 'meu_dia', { p_pagina: pagina }, versao)
+  const [filtroDia, setFiltroDia] = useState('')
+  const [suportaFiltro, setSuportaFiltro] = useState(true)
+  const consulta = useConsulta(
+    db,
+    'meu_dia',
+    suportaFiltro ? { p_pagina: pagina, p_filtro: filtroDia || null } : { p_pagina: pagina },
+    versao
+  )
+
+  useEffect(() => {
+    if (suportaFiltro && consulta?.erro && /ainda não foi ativado|PGRST202/i.test(consulta.erro)) {
+      setSuportaFiltro(false)
+    }
+  }, [suportaFiltro, consulta?.erro])
+
   const dados = consulta?.dados
-  const total = dados ? dados.vencidos + dados.hoje + dados.primeiros : 0
-  const ultimaPagina = Math.max(0, Math.ceil(total / 10) - 1)
+  const totalGeral = dados ? Number(dados.vencidos || 0) + Number(dados.hoje || 0) + Number(dados.primeiros || 0) : 0
+  const totalFiltrado = dados
+    ? (dados.total_filtrado !== undefined
+      ? Number(dados.total_filtrado)
+      : filtroDia === 'vencidos' ? Number(dados.vencidos || 0)
+      : filtroDia === 'hoje' ? Number(dados.hoje || 0)
+      : filtroDia === 'primeiros' ? Number(dados.primeiros || 0)
+      : totalGeral)
+    : 0
+  const atendidosHoje = Number(dados?.atendidos_hoje || 0)
+  const metaTurno = atendidosHoje + totalGeral
+  const progressoPct = metaTurno > 0 ? Math.round((atendidosHoje / metaTurno) * 100) : 100
+  const ultimaPagina = Math.max(0, Math.ceil(totalFiltrado / 10) - 1)
+
   useEffect(() => {
     if (dados && pagina > ultimaPagina) mudarPagina(ultimaPagina)
   }, [dados, pagina, ultimaPagina])
 
-  if (consulta?.erro) return <p className="erro" role="alert">{consulta.erro}</p>
+  if (consulta?.erro && !(suportaFiltro && /ainda não foi ativado|PGRST202/i.test(consulta.erro))) {
+    return <p className="erro" role="alert">{consulta.erro}</p>
+  }
   if (!dados) return <p role="status">Carregando sua fila…</p>
-  return <section className="panel">
-    <h2>Prioridades do dia</h2>
-    <div className="cards">{[['Retornos vencidos', dados.vencidos], ['Retornos de hoje', dados.hoje], ['Primeiras tentativas', dados.primeiros]].map(([titulo, valor]) =>
-      <article key={titulo}><small>{titulo}</small><strong>{numero(valor)}</strong></article>)}</div>
-    {total ? <><Fila casos={dados.casos} abrir={abrir} /><div className="toolbar paginacao-central">
-      <small>Página {pagina + 1} de {ultimaPagina + 1} · {numero(total)} casos</small>
-      <button disabled={!pagina} onClick={() => mudarPagina(pagina - 1)}>Anterior</button>
-      <button disabled={pagina >= ultimaPagina} onClick={() => mudarPagina(pagina + 1)}>Próxima</button>
-    </div></> : <p>Nenhum retorno ou primeira tentativa pendente na sua fila.</p>}
+
+  const cartoes = [
+    { chave: 'vencidos', titulo: 'Retornos vencidos', sub: 'Prioridade máxima', valor: dados.vencidos, tom: 'rubi', Icone: AlertCircle },
+    { chave: 'hoje', titulo: 'Retornos de hoje', sub: 'Combinados p/ hoje', valor: dados.hoje, tom: 'ambar', Icone: Calendar },
+    { chave: 'primeiros', titulo: 'Primeiras tentativas', sub: 'Ainda sem contato', valor: dados.primeiros, tom: 'esmeralda', Icone: Sparkles },
+  ]
+
+  const casosVisiveis = (!suportaFiltro && filtroDia)
+    ? (dados.casos || []).filter(c => (filtroDia === 'vencidos' && c.ordem === 1) || (filtroDia === 'hoje' && c.ordem === 2) || (filtroDia === 'primeiros' && c.ordem === 3))
+    : (dados.casos || [])
+
+  return <section className="meudia-cockpit">
+    <section className="panel meudia-hero">
+      <div className="meudia-hero-topo">
+        <div>
+          <span className="meudia-kicker">Ritual diário de retenção</span>
+          <h2>Prioridades do seu turno</h2>
+          <p className="admin-sub">Clique em uma faixa abaixo para focar ou inicie o atendimento contínuo com avanço automático.</p>
+        </div>
+        <div className="toolbar">
+          {filtroDia && <button type="button" onClick={() => { setFiltroDia(''); mudarPagina(0) }}><X size={14} strokeWidth={1.5} aria-hidden="true" /> Ver toda a fila ({inteiro(totalGeral)})</button>}
+          {casosVisiveis.length > 0 && (
+            <button type="button" className="primary meudia-btn-iniciar" onClick={() => abrir(casosVisiveis[0], casosVisiveis)}>
+              <Play size={14} strokeWidth={1.75} fill="currentColor" aria-hidden="true" /> Iniciar fila ({inteiro(casosVisiveis.length)})
+            </button>
+          )}
+        </div>
+      </div>
+
+      {dados.atendidos_hoje !== undefined && (
+        <div className="meudia-progresso" aria-label="Progresso do dia">
+          <div className="meudia-progresso-meta">
+            <span><b>{inteiro(atendidosHoje)}</b> {atendidosHoje === 1 ? 'entregador atendido hoje' : 'entregadores atendidos hoje'}</span>
+            <span><b>{inteiro(totalGeral)}</b> pendentes · {progressoPct}% do turno concluído</span>
+          </div>
+          <div className="meudia-progresso-trilha">
+            <div className="meudia-progresso-fill" style={{ width: Math.max(atendidosHoje > 0 ? 4 : 0, progressoPct) + '%' }} />
+          </div>
+        </div>
+      )}
+
+      <div className="meudia-cards">
+        {cartoes.map(({ chave, titulo, sub, valor, tom, Icone }) => {
+          const ativo = filtroDia === chave
+          return <button
+            key={chave}
+            type="button"
+            aria-pressed={ativo}
+            className={`meudia-card tom-${tom}${ativo ? ' ativo' : ''}`}
+            onClick={() => { setFiltroDia(ativo ? '' : chave); mudarPagina(0) }}
+          >
+            <div className="meudia-card-head">
+              <span>{titulo}</span>
+              <Icone size={16} strokeWidth={1.5} aria-hidden="true" />
+            </div>
+            <strong>{inteiro(valor)}</strong>
+            <small>{ativo ? 'Filtro ativo · clique p/ limpar' : sub}</small>
+          </button>
+        })}
+      </div>
+    </section>
+
+    <section className="panel">
+      {totalGeral === 0 ? (
+        <div className="meudia-zerado">
+          <CheckCircle2 size={28} strokeWidth={1.5} aria-hidden="true" />
+          <div>
+            <h3>Fila prioritária em dia</h3>
+            <p>Nenhum retorno vencido, agendado para hoje ou primeira tentativa pendente. Você pode avançar acompanhamentos em Carteira.</p>
+          </div>
+        </div>
+      ) : casosVisiveis.length === 0 ? (
+        <p className="sem-registro">Nenhum caso pendente nesta faixa. <button type="button" className="caso-link" onClick={() => { setFiltroDia(''); mudarPagina(0) }}>Ver todas as prioridades</button></p>
+      ) : <>
+        <Fila casos={casosVisiveis} abrir={abrir} />
+        <div className="toolbar paginacao-central">
+          <small>Página {pagina + 1} de {ultimaPagina + 1} · {inteiro(totalFiltrado)} {totalFiltrado === 1 ? 'caso' : 'casos'}</small>
+          <button type="button" disabled={!pagina} onClick={() => mudarPagina(pagina - 1)}>Anterior</button>
+          <button type="button" disabled={pagina >= ultimaPagina} onClick={() => mudarPagina(pagina + 1)}>Próxima</button>
+        </div>
+      </>}
+    </section>
   </section>
 }
 

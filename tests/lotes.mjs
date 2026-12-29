@@ -1066,4 +1066,86 @@ assert.equal(iCan.por_canal.find(c=>c.canal==='WhatsApp').entregadores_retorno,1
 assert.equal(iCan.por_canal.find(c=>c.canal==='Telegram').entregadores_retorno,1)
 
 console.log('PASS: Canais de contato (CanalPreferido protegido/auditado + por_canal com retornos em painel_atendimentos e resumo_semanal_insights).')
+
+// Suíte #28: Vistoria completa de fluxos + Meu dia vivo (baixa de retorno vencido/hoje, preservação de retorno futuro, CelularManual em quarentena 2A, filtros e atendidos_hoje)
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261228003900_fluxo_atendimento_e_meu_dia.sql',repo),'utf8'))
+
+const overM=(await query("select count(*)::int n, array_agg(pronargs) args from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='meu_dia'"))[0]
+assert.deepEqual(overM,{n:1,args:[2]},'meu_dia mantém assinatura única de 2 parâmetros (p_pagina, p_filtro)')
+
+const colabBorboleta='00000000-0000-4000-8000-000000000044'
+await db.exec(`insert into auth.users values('${colabBorboleta}');insert into public.colaboradores values('${colabBorboleta}','Bia Borboleta','colaborador');`)
+
+await query('select sincronizar_semana($1,$2::jsonb)',['2026-W52',JSON.stringify([
+  mkTel('2026-W52','borb-venc','85900001111'),
+  mkTel('2026-W52','borb-hoje','85900001112'),
+  mkTel('2026-W52','borb-fut','85900001113'),
+  mkTel('2026-W52','borb-prim','85900001114'),
+])])
+const idBorb=Object.fromEntries((await query("select id,entregador_id from public.casos where entregador_id like 'borb-%'")).map(r=>[r.entregador_id,r.id]))
+
+await as(supervisor)
+await query('select distribuir_lote($1::jsonb,$2::uuid,$3)',[JSON.stringify([
+  {id:idBorb['borb-venc'],responsavel_id:null},
+  {id:idBorb['borb-hoje'],responsavel_id:null},
+  {id:idBorb['borb-fut'],responsavel_id:null},
+  {id:idBorb['borb-prim'],responsavel_id:null},
+]),colabBorboleta,'Lote Borboleta'])
+
+await db.exec('reset role')
+await query("update public.casos set proximo_contato=((now() at time zone 'America/Sao_Paulo')::date - 2), etapa='aguardando' where id=$1",[idBorb['borb-venc']])
+await query("update public.casos set proximo_contato=((now() at time zone 'America/Sao_Paulo')::date), etapa='aguardando' where id=$1",[idBorb['borb-hoje']])
+await query("update public.casos set proximo_contato=((now() at time zone 'America/Sao_Paulo')::date + 5), etapa='aguardando' where id=$1",[idBorb['borb-fut']])
+const dataFuturaEsp=(await query("select proximo_contato::text d from public.casos where id=$1",[idBorb['borb-fut']]))[0].d
+
+await as(colabBorboleta)
+await query("select definir_canal_preferido($1,'Telegram')",[idBorb['borb-prim']])
+await query("select atualizar_contato_driver($1,'85977776666')",[idBorb['borb-prim']])
+
+// Chamada retrocompatível com 1 argumento + filtros por fatia
+const mdTodos=(await query('select meu_dia(0) d'))[0].d
+assert.equal(mdTodos.vencidos,1)
+assert.equal(mdTodos.hoje,1)
+assert.equal(mdTodos.primeiros,1)
+assert.equal(mdTodos.total_filtrado,3)
+assert.equal(mdTodos.atendidos_hoje,0)
+
+const mdVenc=(await query("select meu_dia(0,'vencidos') d"))[0].d
+assert.equal(mdVenc.total_filtrado,1)
+assert.equal(mdVenc.casos[0].id,idBorb['borb-venc'])
+
+const mdHoje=(await query("select meu_dia(0,'hoje') d"))[0].d
+assert.equal(mdHoje.total_filtrado,1)
+assert.equal(mdHoje.casos[0].id,idBorb['borb-hoje'])
+
+const mdPrim=(await query("select meu_dia(0,'primeiros') d"))[0].d
+assert.equal(mdPrim.total_filtrado,1)
+assert.equal(mdPrim.casos[0].id,idBorb['borb-prim'])
+assert.equal(mdPrim.casos[0].canal_preferido,'Telegram')
+
+// Baixa automática de retorno vencido e de hoje com p_acao = 'manter'
+await query("select registrar_contato($1,'WhatsApp','Sem resposta','Tentei contato hoje','manter',null,'em_contato',null)",[idBorb['borb-venc']])
+assert.equal((await query('select proximo_contato from public.casos where id=$1',[idBorb['borb-venc']]))[0].proximo_contato,null,'Retorno vencido recebe baixa automática ao atender')
+
+await query("select registrar_contato($1,'WhatsApp','Respondeu','Conversamos hoje','manter',null,'em_contato',null)",[idBorb['borb-hoje']])
+assert.equal((await query('select proximo_contato from public.casos where id=$1',[idBorb['borb-hoje']]))[0].proximo_contato,null,'Retorno de hoje recebe baixa automática ao atender')
+
+// Preservação de retorno futuro (> hoje) com p_acao = 'manter'
+await query("select registrar_contato($1,'Telegram','Respondeu','Nota intermediária mantendo retorno futuro','manter',null,'aguardando',null)",[idBorb['borb-fut']])
+assert.equal((await query('select proximo_contato::text d from public.casos where id=$1',[idBorb['borb-fut']]))[0].d,dataFuturaEsp,'Retorno futuro (> hoje) é preservado em manter')
+
+const mdApos=(await query('select meu_dia(0) d'))[0].d
+assert.equal(mdApos.vencidos,0)
+assert.equal(mdApos.hoje,0)
+assert.equal(mdApos.primeiros,1)
+assert.equal(mdApos.atendidos_hoje,3)
+
+// Fechamento por Número inválido registra CelularManual em celular_fechamento
+await query("select registrar_contato($1,'WhatsApp','Número inválido','Número manual também inválido','concluir',null,'encerrado',null)",[idBorb['borb-prim']])
+await db.exec('reset role')
+const evFech=(await query("select detalhe->>'celular_fechamento' cel from public.eventos_caso where caso_id=$1 and tipo='fechado_manual'",[idBorb['borb-prim']]))[0]
+assert.equal(evFech.cel,'85977776666','Quarentena 2A grava CelularManual quando existir')
+
+console.log('PASS: Fluxo de atendimento + Meu dia vivo (baixa automática de retorno vencido/hoje, preservação de futuro, CelularManual na quarentena 2A e filtros/progresso do turno).')
 await db.close()

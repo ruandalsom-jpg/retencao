@@ -3,7 +3,7 @@
 import { createClient } from '@supabase/supabase-js'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { Calendar, Clock, Eye, EyeOff, MessageCircle, Star, User } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Calendar, Clock, Eye, EyeOff, MessageCircle, Star, User } from 'lucide-react'
 import { hoje, normalize, topicosRelatados, traduzirErro } from './operacao.mjs'
 import { DialogoConfirmacao } from './confirmacao'
 import { Avatar, PerfilUsuario } from './perfil'
@@ -84,6 +84,34 @@ function formatarTelefoneBR(valor) {
   if (!dig) return String(valor || '').trim()
   if (dig.length === 11) return `(${dig.slice(0,2)}) ${dig.slice(2,7)}-${dig.slice(7)}`
   return `(${dig.slice(0,2)}) ${dig.slice(2,6)}-${dig.slice(6)}`
+}
+function somarDiasISO(isoBase, dias) {
+  const d = new Date((isoBase || hoje()) + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() + dias)
+  return d.toISOString().slice(0, 10)
+}
+function proximaSegundaISO(isoBase) {
+  const d = new Date((isoBase || hoje()) + 'T12:00:00Z')
+  const resto = (8 - d.getUTCDay()) % 7 || 7
+  d.setUTCDate(d.getUTCDate() + resto)
+  return d.toISOString().slice(0, 10)
+}
+function gerarRoteiroWhatsApp(nomeCompleto, motivo, prioridade) {
+  const bruto = String(nomeCompleto || '').trim().split(/\s+/)[0] || ''
+  const primeiro = bruto ? bruto[0].toUpperCase() + bruto.slice(1).toLowerCase() : ''
+  const saudacao = primeiro ? `Olá, ${primeiro}! Tudo bem?` : 'Olá! Tudo bem?'
+  const m = normalize(motivo)
+  const p = normalize(prioridade)
+  if (p === 'monitoramento' || m.includes('recupera')) {
+    return `${saudacao} Aqui é da equipe de relacionamento com entregadores. Vimos que você retomou as entregas recentemente e passamos para saber se está tudo certo com o app e a operação na sua região.`
+  }
+  if (p === 'reativacao' || m.includes('prolongada')) {
+    return `${saudacao} Aqui é da equipe de relacionamento com entregadores. Notamos que faz algumas semanas que você não roda conosco e gostaríamos de saber se pretende retomar e se podemos ajudar a destravar algo no app ou cadastro.`
+  }
+  if (m.includes('queda')) {
+    return `${saudacao} Aqui é da equipe de relacionamento com entregadores. Percebemos uma redução recente nas suas entregas e queríamos entender se houve alguma dificuldade com demanda, veículo ou app na sua região para te apoiar.`
+  }
+  return `${saudacao} Aqui é da equipe de relacionamento com entregadores. Vimos uma pausa recente na sua operação e gostaríamos de entender se aconteceu algo com veículo, app ou disponibilidade para te ajudar a voltar a rodar.`
 }
 
 async function lerHistorico(consulta) {
@@ -240,6 +268,9 @@ function CRM({usuario,conta}) {
   const [recorteLote,setRecorteLote]=useState(null)
   const [soNovos,setSoNovos]=useState(false)
   const [soDestaque,setSoDestaque]=useState(false)
+  const [soSemTentativa,setSoSemTentativa]=useState(false)
+  const [filtroCanal,setFiltroCanal]=useState('')
+  const [filaAtiva,setFilaAtiva]=useState([])
   const [suportaAtividade,setSuportaAtividade]=useState(true)
   const campos=selecaoCampos+(central.pronto?',ultima_semana,prioridade_atual,atribuido_em,visto_em':'')+(central.pronto&&suportaAtividade?',ultimo_contato_em,ultimo_contato_resultado,ultimo_acesso_em':'')
   const centralAberta=['Distribuição','Organização','Novidades','Lotes','Perfil','Meu dia','Novos entregadores','Minha equipe','Equipes','Administração'].includes(aba)
@@ -367,6 +398,8 @@ function CRM({usuario,conta}) {
         consulta=filtro==='livre'?consulta.is('responsavel_id',null):consulta.eq('responsavel_id',filtro)
       }
       if(aba==='Carteira' && soDestaque)consulta=consulta.eq('dados_origem->>Destaque','true')
+      if(aba==='Carteira' && modoCarteira==='ativos' && filtroCanal)consulta=consulta.eq('dados_origem->>CanalPreferido',filtroCanal)
+      if(aba==='Carteira' && modoCarteira==='ativos' && soSemTentativa && suportaAtividade)consulta=consulta.is('ultimo_contato_em',null)
       if(central.pronto && aba==='Carteira'){
         // Order in the database, before pagination: unseen assignments always lead.
         // Unassigned cases also have visto_em=null, so atribuido_em must put nulls last.
@@ -402,7 +435,7 @@ function CRM({usuario,conta}) {
       .catch(e=>{if(ativo)setErro(traduzirErro(e))})
       .finally(()=>{if(ativo)setCarregando(false)})
     return ()=>{ativo=false}
-  },[perfil,aba,paginas,semana,praca,filtro,versao,supervisor,escopo,recorteRetornos,visao,busca,prioridade,etapaFiltro,central.pronto,recorteLote,soNovos,soDestaque,usuario,modoCarteira,suportaAtividade,abrirDetalhesDash,podeDashboardEquipe])
+  },[perfil,aba,paginas,semana,praca,filtro,versao,supervisor,escopo,recorteRetornos,visao,busca,prioridade,etapaFiltro,central.pronto,recorteLote,soNovos,soDestaque,soSemTentativa,filtroCanal,usuario,modoCarteira,suportaAtividade,abrirDetalhesDash,podeDashboardEquipe])
 
   useEffect(()=>{
     if(!perfil || aba!=='Carteira' || modoCarteira!=='log')return
@@ -456,9 +489,9 @@ function CRM({usuario,conta}) {
 
   const exibidas=colunas.filter(c=>c.aba===aba && c.visao===visao)
   function recorte() { setPaginas({});setLogPagina(0);setIds([]);setErro('');setAviso('');setDetalhe(null) }
-  function navegar(novaAba){setResponsavelGestao('');setAba(novaAba);setModoCarteira('ativos');setLogDesfecho('');setRecorteLote(null);setSoNovos(false);setSoDestaque(false);recorte()}
-  function abrirLog(desfecho=''){setResponsavelGestao('');setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setBusca('');setLogDesfecho(desfecho);setModoCarteira('log');setAba('Carteira');recorte()}
-  function abrirRecorte(selecao){setRecorteLote(selecao);setModoCarteira('ativos');setSoNovos(false);setSoDestaque(false);setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setVisao('lista');setAba('Carteira');recorte()}
+  function navegar(novaAba){setResponsavelGestao('');setAba(novaAba);setModoCarteira('ativos');setLogDesfecho('');setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setSoSemTentativa(false);setFiltroCanal('');recorte()}
+  function abrirLog(desfecho=''){setResponsavelGestao('');setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setSoSemTentativa(false);setFiltroCanal('');setBusca('');setLogDesfecho(desfecho);setModoCarteira('log');setAba('Carteira');recorte()}
+  function abrirRecorte(selecao){setRecorteLote(selecao);setModoCarteira('ativos');setSoNovos(false);setSoDestaque(false);setSoSemTentativa(false);setFiltroCanal('');setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setVisao('lista');setAba('Carteira');recorte()}
   async function alternarDestaque(caso) {
     if (ocupado) return
     const proximo=!emDestaque(caso)
@@ -524,8 +557,21 @@ function CRM({usuario,conta}) {
       return false
     } finally {setOcupado(false)}
   }
-  async function salvar(funcao, parametros, mensagem) {
+  const indiceFila = detalhe?.caso ? filaAtiva.indexOf(detalhe.caso.id) : -1
+  const anteriorFilaId = indiceFila > 0 ? filaAtiva[indiceFila - 1] : null
+  const proximoFilaId = indiceFila >= 0 && indiceFila < filaAtiva.length - 1 ? filaAtiva[indiceFila + 1] : null
+
+  function localizarOuCriarCasoFila(idAlvo) {
+    for (const col of colunas) {
+      const achado = col.casos?.find(x => x.id === idAlvo)
+      if (achado) return achado
+    }
+    return { id: idAlvo, aberto: true }
+  }
+
+  async function salvar(funcao, parametros, mensagem, avancarProximo = false) {
     if (ocupado) return
+    const proxId = avancarProximo ? proximoFilaId : null
     setOcupado(true);setErro('');setAviso('')
     try {
       const {error}=await db.rpc(funcao,parametros)
@@ -534,7 +580,13 @@ function CRM({usuario,conta}) {
           throw Error('A gestão de cargos ainda precisa ser ativada no banco de dados.')
         throw error
       }
-      setDetalhe(null);setIds([]);reler(v=>v+1);setAviso(mensagem)
+      setIds([]);reler(v=>v+1);setAviso(mensagem)
+      if (proxId) {
+        setOcupado(false)
+        abrir(localizarOuCriarCasoFila(proxId))
+        return
+      }
+      setDetalhe(null)
     } catch(e) {setErro(traduzirErro(e))}
     finally {setOcupado(false)}
   }
@@ -560,20 +612,36 @@ function CRM({usuario,conta}) {
     ])
     return {evolucao:e,contatos:c,eventos:[],totalCiclos:1,ultimoDesfecho:null,reaberturaBloqueadaAte:null}
   }
-  async function abrir(caso) {
+  async function abrir(caso, listaFila = null) {
     if (ocupado) return
+    if (Array.isArray(listaFila) && listaFila.length > 0) {
+      setFilaAtiva(listaFila.map(x => x.id).filter(Boolean))
+    } else if (listaFila === false) {
+      setFilaAtiva([])
+    }
     setDetalhe({caso,carregando:true})
     setOcupado(true);setErro('')
     try {
       const [hist,origem,ativoRes]=await Promise.all([
         carregarHistoricoCaso(caso.id),
-        db.from('casos').select('dados_origem').eq('id',caso.id).maybeSingle(),
+        db.from('casos').select('id,entregador_id,praca,semana_entrada,ultima_semana,motivo,prioridade,prioridade_atual,responsavel_id,aberto,etapa,proximo_contato,visto_em,ultimo_contato_em,ultimo_contato_resultado,ultimo_acesso_em,dados_origem').eq('id',caso.id).maybeSingle(),
         caso.aberto ? Promise.resolve({data:null,error:null}) : db.rpc('caso_aberto_do_entregador',{p_caso_id:caso.id}),
       ])
       if (origem.error && !hist.evolucao.length && !hist.contatos.length && !hist.eventos.length) throw origem.error
       if (!origem.data && !hist.evolucao.length && !hist.contatos.length && !hist.eventos.length) throw Error('O caso não está mais disponível para sua conta.')
+      const dadosOrig = origem.data?.dados_origem || caso.dados_origem || {}
+      const casoHidratado = origem.data
+        ? {
+            ...caso,
+            ...origem.data,
+            dados_origem: dadosOrig,
+            nome_entregador: dadosOrig.NomeDriver || caso.nome_entregador,
+            canal_preferido: dadosOrig.CanalPreferido || caso.canal_preferido || null,
+            destaque: dadosOrig.Destaque ?? caso.destaque,
+          }
+        : { ...caso, dados_origem: dadosOrig }
       const agora=new Date().toISOString()
-      const eraNaoVisto=caso.responsavel_id===usuario && !caso.visto_em
+      const eraNaoVisto=casoHidratado.responsavel_id===usuario && !casoHidratado.visto_em
       if(central.pronto){
         const {error}=await db.rpc('marcar_caso_visto',{p_id:caso.id})
         if(!error){
@@ -591,22 +659,27 @@ function CRM({usuario,conta}) {
           if(eraNaoVisto)central.atualizar()
         }
       }
+      let casoAtivoFinal = ativoRes?.error ? null : ativoRes?.data || null
+      if (!casoHidratado.aberto && caso.aberto && !casoAtivoFinal) {
+        const chk = await db.rpc('caso_aberto_do_entregador',{p_caso_id:caso.id})
+        if (!chk.error) casoAtivoFinal = chk.data || null
+      }
       setDetalhe(atual=>atual?.caso.id===caso.id
         ? {
-            caso:{...caso,dados_origem:origem.data?.dados_origem||caso.dados_origem||{}},
+            caso:casoHidratado,
             evolucao:hist.evolucao,
             contatos:hist.contatos,
             eventos:hist.eventos,
             totalCiclos:hist.totalCiclos,
             ultimoDesfecho:hist.ultimoDesfecho,
             reaberturaBloqueadaAte:hist.reaberturaBloqueadaAte,
-            vistoEm:hist.vistoEm||(caso.responsavel_id===usuario?agora:caso.visto_em||null),
-            ultimoContatoEm:hist.ultimoContatoEm||caso.ultimo_contato_em||null,
+            vistoEm:hist.vistoEm||(casoHidratado.responsavel_id===usuario?agora:casoHidratado.visto_em||null),
+            ultimoContatoEm:hist.ultimoContatoEm||casoHidratado.ultimo_contato_em||null,
             ultimoContatoPorNome:hist.ultimoContatoPorNome||null,
-            ultimoContatoResultado:hist.ultimoContatoResultado||caso.ultimo_contato_resultado||null,
+            ultimoContatoResultado:hist.ultimoContatoResultado||casoHidratado.ultimo_contato_resultado||null,
             ultimoAcessoEm:agora,
             ultimoAcessoPorNome:perfil?.nome||null,
-            casoAtivo:ativoRes?.error?null:ativoRes?.data||null,
+            casoAtivo:casoAtivoFinal,
           }
         : atual)
     } catch(e) {
@@ -699,12 +772,20 @@ function CRM({usuario,conta}) {
           <option value="todos">Todos</option><option value="vencidos">Vencidos</option><option value="hoje">Hoje</option><option value="futuros">Futuros</option>
         </select></label>}
         {supervisor && !(aba==='Carteira' && modoCarteira==='log') && <label>Responsável<select value={filtro} onChange={e=>{const val=e.target.value;setFiltro(val);if(val && val!==usuario)setSoNovos(false);recorte()}}><option value="">Todos</option><option value="livre">Sem responsável</option>{equipe.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>}
-        <button onClick={()=>{setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setRecorteRetornos('todos');setLogDesfecho('');setSoNovos(false);setSoDestaque(false);setRecorteLote(null);recorte()}}>Limpar filtros</button>
+        <button onClick={()=>{setSemana('');setPraca('');setFiltro('');setBusca('');setPrioridade('');setEtapaFiltro('');setRecorteRetornos('todos');setLogDesfecho('');setSoNovos(false);setSoDestaque(false);setSoSemTentativa(false);setFiltroCanal('');setRecorteLote(null);recorte()}}>Limpar filtros</button>
       </section>}
       {aba==='Carteira'&&recorteLote&&<div className="panel toolbar"><span>Recorte: <b>{recorteLote.titulo}</b></span><button onClick={()=>{setRecorteLote(null);recorte()}}>Ver toda a carteira</button><small>Exibe os casos que você ainda pode acessar.</small></div>}
       {aba==='Carteira'&&modoCarteira==='ativos'&&<div className="toolbar filtros-rapidos">
-        {central.pronto&&<label className="filtro-novos"><input type="checkbox" checked={soNovos} onChange={e=>{const checked=e.target.checked;setSoNovos(checked);if(checked)setFiltro('');recorte()}}/> Novos para mim · ainda não abertos ({central.resumo?.novos||0})</label>}
-        <label className="filtro-novos filtro-destaque"><input type="checkbox" checked={soDestaque} onChange={e=>{setSoDestaque(e.target.checked);recorte()}}/> Apenas em destaque</label>
+        {central.pronto&&<label className="filtro-novos"><input type="checkbox" checked={soNovos} onChange={e=>{const checked=e.target.checked;setSoNovos(checked);if(checked)setFiltro('');recorte()}}/> Novos para mim · não abertos ({central.resumo?.novos||0})</label>}
+        <label className="filtro-novos filtro-destaque"><input type="checkbox" checked={soDestaque} onChange={e=>{setSoDestaque(e.target.checked);recorte()}}/> Em destaque</label>
+        {suportaAtividade&&<label className="filtro-novos"><input type="checkbox" checked={soSemTentativa} onChange={e=>{setSoSemTentativa(e.target.checked);recorte()}}/> Sem tentativa</label>}
+        <div className="filtros-canal-rapido" role="group" aria-label="Filtrar por canal confirmado">
+          <small>Canal:</small>
+          {['WhatsApp','Telegram','Ligação'].map(ch=>{
+            const ativo=filtroCanal===ch
+            return <button key={ch} type="button" aria-pressed={ativo} className={'chip-canal-filtro'+(ativo?' ativo':'')} onClick={()=>{setFiltroCanal(ativo?'':ch);recorte()}}>{ch}</button>
+          })}
+        </div>
       </div>}
       {aba==='Carteira' && <div className="carteira-controles">
         <div className="toolbar visualizacao sem-margem-baixo" aria-label="Recorte da carteira">
@@ -739,7 +820,7 @@ function CRM({usuario,conta}) {
         aba==='Retornos' ? <section className="panel"><h2>Retornos programados</h2>
           {exibidas.length===0 ? <div className="estado-vazio"><p>{erro ? 'Não foi possível carregar os retornos programados.' : 'Nenhum retorno disponível para este recorte.'}</p><button type="button" onClick={()=>{setErro('');reler(v=>v+1)}}>Tentar novamente</button></div> :
           exibidas.map(c=><div className="table" key={c.etapa}><table><thead><tr><th>Caso / entregador</th><th>Prazo</th><th>Situação</th><th>Praça</th><th>Motivo</th></tr></thead>
-          <tbody>{c.casos.map(item=><tr key={item.id}><th scope="row"><button disabled={ocupado} onClick={()=>abrir(item)}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}</th>
+          <tbody>{c.casos.map(item=><tr key={item.id} className="caso-linha" onClick={()=>abrir(item,c.casos)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item,c.casos)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}</th>
             <td>{dataBR(item.proximo_contato)}</td><td><Badge valor={item.proximo_contato<hoje()?'Vencido':item.proximo_contato===hoje()?'Hoje':'Agendado'}/></td>
             <td>{item.praca}</td><td>{item.motivo}</td></tr>)}</tbody></table>
           <Paginacao coluna={c} mudar={p=>setPaginas({retornos:p})}/></div>)}
@@ -809,7 +890,7 @@ function CRM({usuario,conta}) {
             const tendencia=tendenciaSemanal(item.evolucao_semanal)
             const destacado=emDestaque(item)
             const nome=equipe.find(p=>p.id===item.responsavel_id)?.nome || (item.responsavel_id===usuario?perfil.nome:item.responsavel_id?'Atribuído':'Sem responsável')
-            return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}</th>
+            return <tr key={item.id} className={'caso-linha'+(destacado?' tendencia-linha-destaque':tendencia?' tendencia-linha-'+tendencia:'')} onClick={()=>abrir(item,c.casos)}><th scope="row"><button className="caso-link" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item,c.casos)}}>{item.id.slice(0,12)}</button>{item.nome_entregador&&<small className="block">{item.nome_entregador}</small>}{destacado&&<span className="badge badge-destaque">Destaque</span>}{tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}</th>
               <td>{item.semana_entrada}</td><td>{item.praca}{item.subpraca && <small className="block">{item.subpraca}</small>}</td><td>{item.motivo}</td>
               <td><Badge valor={item.prioridade_atual||atual?.prioridade||item.prioridade}/></td><td><Badge valor={etapas[item.etapa]}/>{item.canal_preferido&&<> <BadgeCanal canal={item.canal_preferido}/></>}</td><td>{nome}</td>
               <td>{item.visto_em?<span className="badge badge-lido"><Eye size={12} strokeWidth={1.5} aria-hidden="true"/> Visualizado</span>:item.responsavel_id?<span className="badge badge-nao-lido"><EyeOff size={12} strokeWidth={1.5} aria-hidden="true"/> Não visualizado</span>:<small className="texto-suave">—</small>}</td>
@@ -824,22 +905,29 @@ function CRM({usuario,conta}) {
           nomeResponsavel={id=>equipe.find(p=>p.id===id)?.nome || (id===usuario?perfil.nome:id?'Atribuído':'Sem responsável')}
           mover={(id,etapa)=>salvar('mover_caso',{p_id:id,p_etapa:etapa},'Etapa atualizada.')}
           mudarPagina={(etapa,pagina)=>setPaginas(anterior=>({...anterior,[etapa]:pagina}))}/>}
-      {detalhe && <PainelCaso fechar={()=>setDetalhe(null)}>
+      {detalhe && <PainelCaso
+        fechar={()=>setDetalhe(null)}
+        posicaoFila={indiceFila >= 0 && filaAtiva.length > 1 ? { atual: indiceFila + 1, total: filaAtiva.length } : null}
+        irAnterior={anteriorFilaId ? ()=>abrir(localizarOuCriarCasoFila(anteriorFilaId)) : null}
+        irProximo={proximoFilaId ? ()=>abrir(localizarOuCriarCasoFila(proximoFilaId)) : null}
+        ocupado={ocupado}
+      >
         {erro && <p className="erro" role="alert">{erro}</p>}
         {detalhe.carregando || detalhe.erro
           ? <section className="panel" aria-busy={!!detalhe.carregando}>
               <h2>Caso {detalhe.caso.id}</h2>
-              {detalhe.carregando ? <p role="status">Carregando dados e histórico…</p> :
+              {detalhe.carregando ? <p role="status">Carregando prontuário e histórico…</p> :
                 <><p role="alert">{detalhe.erro}</p><button onClick={()=>abrir(detalhe.caso)}>Tentar novamente</button></>}
             </section>
           : <Detalhe {...detalhe} ocupado={ocupado} supervisor={supervisor} equipe={equipe} salvar={salvar} alternarDestaque={alternarDestaque} atualizarContato={atualizarContatoDriver} definirCanal={definirCanalPreferido} abrirOutro={abrir} enviarCasoAtivo={enviarCasoAtivo} pegarCasoAtivo={pegarCasoAtivo}
+              temProximoFila={!!proximoFilaId}
               podeEditar={podeAtender && (detalhe.caso.responsavel_id===usuario || escopo==='todos' || (escopo==='equipe' && membrosEquipeIds.includes(detalhe.caso.responsavel_id)))}/>}
       </PainelCaso>}
     </>}
   </main></div>
 }
 
-function PainelCaso({fechar,children}) {
+function PainelCaso({fechar,posicaoFila,irAnterior,irProximo,ocupado,children}) {
   const ref=useRef(null)
   useEffect(()=>{
     const dialog=ref.current
@@ -850,8 +938,22 @@ function PainelCaso({fechar,children}) {
     onCancel={e=>{e.preventDefault();fechar()}}
     onClick={e=>{if(e.target===e.currentTarget)fechar()}}>
     <div className="painel-caso-conteudo">
-      <header><h2 id="painel-caso-titulo">Atendimento do entregador</h2>
-        <div className="toolbar"><button onClick={fechar} aria-label="Fechar atendimento">Fechar</button></div>
+      <header>
+        <h2 id="painel-caso-titulo">Prontuário de retenção</h2>
+        <div className="toolbar">
+          {posicaoFila && (
+            <div className="fila-nav-strip" role="group" aria-label="Navegação na fila">
+              <button type="button" disabled={ocupado || !irAnterior} onClick={irAnterior} title="Caso anterior da fila">
+                <ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true"/> Anterior
+              </button>
+              <small>{posicaoFila.atual} / {posicaoFila.total}</small>
+              <button type="button" disabled={ocupado || !irProximo} onClick={irProximo} title="Próximo caso da fila">
+                Próximo <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true"/>
+              </button>
+            </div>
+          )}
+          <button type="button" onClick={fechar} aria-label="Fechar atendimento">Fechar</button>
+        </div>
       </header>
       {children}
     </div>
@@ -863,7 +965,8 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
   const [alvo,setAlvo]=useState('')
   function limpar() { setArrastado(null);setAlvo('') }
   return <section aria-label="Carteira em Kanban" className="kanban">{colunas.map(c=>{
-    const podeReceber=!ocupado && arrastado && etapasAbertas.includes(c.etapa) && arrastado.etapa!==c.etapa
+    const ehColMonitoramento=c.etapa==='monitoramento'
+    const podeReceber=!ocupado && arrastado && !ehColMonitoramento && etapasAbertas.includes(c.etapa) && arrastado.etapa!==c.etapa
     return <section key={c.etapa} className={'kanban-col coluna-'+c.etapa+(alvo===c.etapa?' recebendo':'')}
       onDragOver={e=>{if(podeReceber){e.preventDefault();e.dataTransfer.dropEffect='move';setAlvo(c.etapa)}}}
       onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setAlvo('')}}
@@ -875,7 +978,7 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
       }}>
       <header className="kanban-col-header"><h2>{colunasKanban[c.etapa]||etapas[c.etapa]}</h2><small>{c.total}</small></header>
       <div className="kanban-col-body">
-        {c.etapa==='monitoramento' && c.casos.length>0 && <small className="kanban-col-nota">Em recuperação e histórico insuficiente</small>}
+        {ehColMonitoramento && c.casos.length>0 && <small className="kanban-col-nota">Em recuperação e histórico insuficiente · saída automática após 1 sem. fechada</small>}
         {c.casos.map(item=>{
           const tendencia=tendenciaSemanal(item.evolucao_semanal)
           const destacado=emDestaque(item)
@@ -885,17 +988,19 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
           const semDono=responsavel==='Sem responsável'
           const prazoSituacao=item.proximo_contato?(item.proximo_contato<hoje()?'vencido':item.proximo_contato===hoje()?'hoje':'agendado'):''
           const lido=!!item.visto_em
-          return <article key={item.id} className="kanban-card"
+          const naoVisto=!!item.responsavel_id && !lido
+          return <article key={item.id} className={'kanban-card'+(naoVisto?' nao-visto':'')+(ehColMonitoramento?' card-monitoramento':'')}
             data-arrastando={arrastado?.id===item.id}
-            draggable={!ocupado}
-            onClick={()=>{if(!ocupado)abrir(item)}}
+            draggable={!ocupado && !ehColMonitoramento}
+            onClick={()=>{if(!ocupado)abrir(item,c.casos)}}
             onDragStart={e=>{
+              if(ehColMonitoramento){e.preventDefault();return}
               e.dataTransfer.effectAllowed='move'
               e.dataTransfer.setData('text/plain',item.id)
               setArrastado({id:item.id,etapa:item.etapa})
             }} onDragEnd={limpar}>
             <div className="kanban-card-topo">
-              <button type="button" className="kanban-abrir kanban-caso-id" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item)}} aria-label={'Abrir caso '+item.id}>{item.id.slice(0,12)}</button>
+              <button type="button" className="kanban-abrir kanban-caso-id" disabled={ocupado} onClick={e=>{e.stopPropagation();abrir(item,c.casos)}} aria-label={'Abrir caso '+item.id}>{item.id.slice(0,12)}</button>
               <div className="kanban-card-flags">
                 {destacado&&<span className="badge badge-destaque">Destaque</span>}
                 {tendencia&&<span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora':'Piora'}</span>}
@@ -906,7 +1011,7 @@ function Kanban({colunas,ocupado,abrir,nomeResponsavel,mover,mudarPagina}) {
             <p className="kanban-motivo" title={(item.nome_entregador?item.motivo+' · ':'')+item.praca}>{item.nome_entregador ? item.motivo+' · '+item.praca : item.praca}</p>
             <div className="kanban-tags">
               <span className="kanban-tag" title="Prioridade atual"><span className={'kanban-tag-bar bar-'+prioChave}/>{prio==='Media'?'Média':prio==='Reativacao'?'Reativação':prio}</span>
-              {c.etapa==='monitoramento' && <span className="kanban-tag">{etapas[item.etapa]}</span>}
+              {ehColMonitoramento && <span className="kanban-tag">{etapas[item.etapa]}</span>}
               <span className="kanban-tag" title="Semana de atualização">{item.ultima_semana||item.semana_entrada}</span>
               {item.canal_preferido && <BadgeCanal canal={item.canal_preferido}/>}
               {item.proximo_contato && <span className={'kanban-tag kanban-tag-prazo prazo-'+prazoSituacao} title="Próximo contato"><Calendar size={12} strokeWidth={1.5} aria-hidden="true"/>{dataBR(item.proximo_contato).slice(0,5)}</span>}
@@ -938,25 +1043,98 @@ function Paginacao({coluna,mudar}) {
   </div>
 }
 
-function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,vistoEm,ultimoContatoEm,ultimoContatoPorNome,ultimoContatoResultado,ultimoAcessoEm,ultimoAcessoPorNome,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,atualizarContato,definirCanal,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true}) {
-  const [acao,setAcao]=useState('manter')
-  const [copiaNumero,setCopiaNumero]=useState('')
-  const [editandoTel,setEditandoTel]=useState(false)
-  const [novoTel,setNovoTel]=useState('')
+function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,reaberturaBloqueadaAte,vistoEm,ultimoContatoEm,ultimoContatoPorNome,ultimoContatoResultado,ultimoAcessoEm,ultimoAcessoPorNome,casoAtivo,ocupado,supervisor,equipe,salvar,alternarDestaque,atualizarContato,definirCanal,abrirOutro,enviarCasoAtivo,pegarCasoAtivo,podeEditar=true,temProximoFila=false}) {
+  const origem=caso.dados_origem || {}
   const ultima=evolucao[0]
   const tendencia=tendenciaSemanal(evolucao)
   const destacado=emDestaque(caso)
   const ind=ultima?.indicadores
-  const origem=caso.dados_origem || {}
+  const prioExibida=caso.prioridade_atual || ultima?.prioridade || caso.prioridade || ''
+  const prioSlug=normalize(prioExibida).replace(/[^a-z0-9]+/g,'-')
+
+  const [abaCockpit,setAbaCockpit]=useState('historico')
+  const [copiaNumero,setCopiaNumero]=useState('')
+  const [copiaRoteiro,setCopiaRoteiro]=useState(false)
+  const [editandoTel,setEditandoTel]=useState(false)
+  const [novoTel,setNovoTel]=useState('')
+
+  const canalPadrao=origem.CanalPreferido || contatos[0]?.canal || 'WhatsApp'
+  const etapaPadrao=!caso.aberto || caso.etapa==='novo' ? 'em_contato' : caso.etapa
+  const [canalForm,setCanalForm]=useState(canalPadrao)
+  const [resultadoForm,setResultadoForm]=useState('Respondeu')
+  const [topicoForm,setTopicoForm]=useState('')
+  const [etapaForm,setEtapaForm]=useState(etapaPadrao)
+  const [acao,setAcao]=useState('manter')
+  const [dataRetorno,setDataRetorno]=useState('')
+  const [obsForm,setObsForm]=useState('')
+  const avancarRef=useRef(false)
+
+  useEffect(()=>{
+    setCanalForm(origem.CanalPreferido || contatos[0]?.canal || 'WhatsApp')
+  },[caso.id,origem.CanalPreferido])
+
+  useEffect(()=>{
+    setResultadoForm('Respondeu')
+    setTopicoForm('')
+    setEtapaForm(!caso.aberto || caso.etapa==='novo' ? 'em_contato' : caso.etapa)
+    setAcao('manter')
+    setDataRetorno('')
+    setObsForm('')
+    setCopiaNumero('')
+    setCopiaRoteiro(false)
+    setEditandoTel(false)
+  },[caso.id,caso.etapa,caso.aberto])
+
   const celManual=origem.CelularManual || ''
   const celBase=ind?.dados_origem?.Celular || origem.Celular || ''
   const celEfetivo=celManual || celBase
   const telLocal=normalizarTelefoneBR(celEfetivo)
   const telefone=telLocal?'55'+telLocal:''
   const celBaseFmt=celBase?formatarTelefoneBR(celBase):''
-  const recente=normalize(ind?.motivo || caso.motivo)
+  const nomeExibicao=origem.NomeDriver || caso.nome_entregador || ''
+  const motivoExibicao=ind?.motivo || caso.motivo || ''
+  const recente=normalize(motivoExibicao)
   const pergunta=recente.includes('inativ')?'O que impediu você de operar e quando conseguiria voltar?':
     recente.includes('queda')?'O que mudou na sua disponibilidade ou na região onde você opera?':'O que ajudaria você a retomar ou manter a operação?'
+  const roteiroWhats=gerarRoteiroWhatsApp(nomeExibicao,motivoExibicao,prioExibida)
+
+  const diaHoje=hoje()
+  const atalhosData=[
+    ['Amanhã',somarDiasISO(diaHoje,1)],
+    ['+2 dias',somarDiasISO(diaHoje,2)],
+    ['+3 dias',somarDiasISO(diaHoje,3)],
+    ['Próx. seg',proximaSegundaISO(diaHoje)],
+  ]
+  const temRetornoVencidoOuHoje=Boolean(caso.aberto && caso.proximo_contato && caso.proximo_contato<=diaHoje)
+
+  function mudarResultado(val) {
+    setResultadoForm(val)
+    if (val==='Solicitou retorno') {
+      setEtapaForm('aguardando')
+      setAcao('agendar')
+      if (!dataRetorno) setDataRetorno(somarDiasISO(diaHoje,1))
+    } else if (val==='Número inválido' || val==='Recusou') {
+      setEtapaForm('encerrado')
+      setAcao('concluir')
+    } else if (val==='Sem resposta') {
+      if (['encerrado','recuperado','novo'].includes(etapaForm)) setEtapaForm('em_contato')
+      if (acao==='concluir') setAcao('manter')
+    } else {
+      if (['encerrado','recuperado','novo'].includes(etapaForm)) setEtapaForm('em_contato')
+      if (acao==='concluir') setAcao('manter')
+    }
+  }
+
+  function mudarEtapa(val) {
+    setEtapaForm(val)
+    if (val==='encerrado' || val==='recuperado') {
+      setAcao('concluir')
+    } else if (val==='aguardando' && acao!=='agendar') {
+      setAcao('agendar')
+      if (!dataRetorno) setDataRetorno(somarDiasISO(diaHoje,1))
+    }
+  }
+
   async function copiarNumero(){
     try{
       await navigator.clipboard.writeText('+'+telefone)
@@ -965,28 +1143,109 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
       setCopiaNumero('Copie manualmente: +'+telefone)
     }
   }
+  async function copiarMensagemSugerida(){
+    try{
+      await navigator.clipboard.writeText(roteiroWhats)
+      setCopiaRoteiro(true)
+      setTimeout(()=>setCopiaRoteiro(false),2500)
+    }catch{}
+  }
   async function salvarTelefone(e){
     e.preventDefault()
     if(!atualizarContato)return
     const ok=await atualizarContato(caso,novoTel)
     if(ok)setEditandoTel(false)
   }
-  return <section className="panel">
-    <div className="caso-diagnostico">
+
+  let dicaConsequencia = ''
+  let dicaTipo = 'alerta'
+  if (etapaForm==='encerrado' && resultadoForm==='Número inválido') {
+    dicaConsequencia = 'Encerrar como Número inválido libera a carteira e ativa quarentena automática de 30 dias (destrava se o telefone mudar).'
+  } else if (etapaForm==='encerrado' && resultadoForm==='Recusou') {
+    dicaConsequencia = 'Encerrar como Recusou libera a carteira e ativa quarentena automática de 60 dias.'
+  } else if ((resultadoForm==='Número inválido' || resultadoForm==='Recusou') && etapaForm!=='encerrado') {
+    dicaConsequencia = `Atenção: o caso continuará aberto em "${etapas[etapaForm]}" sem ativar quarentena. Mude Etapa para Encerrados se quiser concluir.`
+  } else if (resultadoForm==='Retornou à operação' && etapaForm!=='recuperado') {
+    dicaTipo = 'info'
+    dicaConsequencia = 'Dica: manter aberto permite confirmar a volta na próxima semana do Power BI; ou mude Etapa para Recuperados para concluir agora.'
+  } else if (temRetornoVencidoOuHoje && acao==='manter' && !['encerrado','recuperado'].includes(etapaForm)) {
+    dicaTipo = 'info'
+    dicaConsequencia = 'O retorno agendado de hoje/vencido será dado como cumprido ao salvar em Manter. Se precisar ligar outro dia, escolha Agendar.'
+  }
+
+  return <div className="cockpit-shell">
+    <section className={'cockpit-hero prio-'+prioSlug}>
       <div className="diagnostico-topo">
-        <small>{caso.id} · Entrada {caso.semana_entrada}</small>
+        <small>{caso.id} · Entrada {caso.semana_entrada}{caso.ultima_semana ? ' · Base '+rotuloSemanaBase(caso.ultima_semana) : ''}{caso.praca ? ' · '+caso.praca : ''}{origem['Subpraça Principal'] ? ' ('+origem['Subpraça Principal']+')' : ''}</small>
         {podeEditar && <button type="button" className={'btn-destaque'+(destacado?' ativo':'')} disabled={ocupado} onClick={()=>alternarDestaque(caso)}>
           <Star size={14} strokeWidth={1.5} fill={destacado?'currentColor':'none'} aria-hidden="true"/>
           {destacado?'Em destaque':'Destacar entregador'}
         </button>}
       </div>
       {!podeEditar && <p className="aviso-leitura-equipe">Visualização da equipe (somente leitura) — apenas o responsável, o líder da equipe ou a supervisão podem registrar atendimento neste caso.</p>}
-      <h2>{origem.NomeDriver || caso.nome_entregador || ind?.motivo || caso.motivo}</h2>
-      {(origem.NomeDriver || caso.nome_entregador) && <p>{ind?.motivo || caso.motivo}</p>}
-      <Badge valor={ultima?.prioridade || caso.prioridade}/> <Badge valor={etapas[caso.etapa]}/>{origem.CanalPreferido&&<> <BadgeCanal canal={origem.CanalPreferido} prefixo="Deu certo: "/></>}{ultimoDesfecho&&<> <span className={'badge badge-desfecho-'+ultimoDesfecho}>{rotuloDesfecho[ultimoDesfecho]||ultimoDesfecho}</span></>}{destacado&&<> <span className="badge badge-destaque">Em destaque</span></>}{tendencia&&<> <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora na última semana':'Piora na última semana'}</span></>}
+      <h2>{nomeExibicao || motivoExibicao || caso.id}</h2>
+      {nomeExibicao && motivoExibicao && <p className="cockpit-motivo">{motivoExibicao}</p>}
+      <div className="cockpit-badges">
+        <Badge valor={prioExibida}/>
+        <Badge valor={etapas[caso.etapa]}/>
+        {origem.CanalPreferido && <BadgeCanal canal={origem.CanalPreferido} prefixo="Deu certo: "/>}
+        {ultimoDesfecho && <span className={'badge badge-desfecho-'+ultimoDesfecho}>{rotuloDesfecho[ultimoDesfecho]||ultimoDesfecho}</span>}
+        {destacado && <span className="badge badge-destaque">Em destaque</span>}
+        {tendencia && <span className={'badge badge-tendencia-'+tendencia}>{tendencia==='melhora'?'Melhora na última semana':'Piora na última semana'}</span>}
+        {Number(ind?.semanas_inativo)>0 && <span className="badge">{indicador(ind.semanas_inativo,'semanas_inativo')} sem. sem produção</span>}
+        {caso.proximo_contato && <span className={'badge '+(caso.proximo_contato<diaHoje?'badge-vencido':caso.proximo_contato===diaHoje?'badge-hoje':'badge-agendado')}>Retorno: {dataBR(caso.proximo_contato)}</span>}
+      </div>
       {!caso.aberto && reaberturaBloqueadaAte && <p className="texto-suave">Quarentena contra reabertura automática até <b>{dataBR(reaberturaBloqueadaAte)}</b>.</p>}
-      {Number(ind?.semanas_inativo)>0 && <p>{indicador(ind.semanas_inativo,'semanas_inativo')} semana(s) sem produção</p>}
-    </div>
+
+      <div className="cockpit-dock">
+        {!editandoTel ? (
+          <div className="cockpit-dock-linha">
+            <div className="cockpit-tel-bloco">
+              <span className="cockpit-tel-numero">{celEfetivo ? formatarTelefoneBR(celEfetivo) : 'Sem telefone cadastrado'}</span>
+              {celManual && <small className="texto-suave">Editado{origem.CelularManualPorNome ? ' por '+origem.CelularManualPorNome : ''}{celBaseFmt && normalizarTelefoneBR(celBase)!==normalizarTelefoneBR(celManual) ? ' · base: '+celBaseFmt : ''}</small>}
+              {podeEditar && atualizarContato && (
+                <button type="button" className="btn-contato-editar" disabled={ocupado} onClick={()=>{setNovoTel(celEfetivo?formatarTelefoneBR(celEfetivo):'');setEditandoTel(true)}}>
+                  {celEfetivo ? 'Alterar nº' : 'Adicionar nº'}
+                </button>
+              )}
+            </div>
+            {telefone && (
+              <div className="toolbar">
+                <a className="whatsapp roteiro" href={'https://wa.me/'+telefone+'?text='+encodeURIComponent(roteiroWhats)} target="_blank" rel="noreferrer" title="Abre o WhatsApp já com saudação personalizada para o motivo do entregador">WhatsApp c/ roteiro</a>
+                <a className="whatsapp" href={'https://wa.me/'+telefone} target="_blank" rel="noreferrer">WhatsApp vazio</a>
+                <a className="telegram" href={'https://t.me/+'+telefone} target="_blank" rel="noreferrer">Telegram</a>
+                <button type="button" onClick={copiarNumero}>Copiar nº</button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <form className="driver-contato-form" onSubmit={salvarTelefone}>
+            <div className="toolbar">
+              <input type="tel" value={novoTel} onChange={e=>setNovoTel(e.target.value)} placeholder="(85) 99999-9999" aria-label="Novo telefone com DDD" maxLength={24} autoFocus required/>
+              <button type="submit" className="primary" disabled={ocupado}>Salvar nº</button>
+              {celManual && celBase && <button type="button" disabled={ocupado} onClick={async()=>{const ok=await atualizarContato(caso,'');if(ok)setEditandoTel(false)}}>Usar da base</button>}
+              <button type="button" disabled={ocupado} onClick={()=>setEditandoTel(false)}>Cancelar</button>
+            </div>
+          </form>
+        )}
+        {copiaNumero && <small role="status" className="texto-suave">{copiaNumero}</small>}
+
+        {podeEditar && definirCanal && (
+          <div className="canal-confirmar" role="group" aria-label="Sinalizar canal que deu certo">
+            <span className="canal-confirmar-label">Deu certo por:</span>
+            {['WhatsApp','Telegram','Ligação'].map(ch=>{
+              const ativo=origem.CanalPreferido===ch
+              const chave=normalize(ch).replace(/[^a-z0-9]+/g,'-')
+              return <button key={ch} type="button" className={'canal-btn-'+chave} aria-pressed={ativo} disabled={ocupado} onClick={()=>definirCanal(caso,ch)}>
+                {ativo?'✓ ':''}{ch}
+              </button>
+            })}
+            {origem.CanalPreferidoPorNome && <small className="texto-suave">({origem.CanalPreferidoPorNome})</small>}
+          </div>
+        )}
+      </div>
+    </section>
+
     {!caso.aberto && casoAtivo && <article className="bloco-verificacao">
       <h3>Este entregador já possui um caso aberto mais recente</h3>
       <p><b>{casoAtivo.id}</b> · Etapa: <b>{etapas[casoAtivo.etapa] || casoAtivo.etapa}</b> · Responsável: <b>{casoAtivo.responsavel_nome}</b> · Semana {casoAtivo.ultima_semana || casoAtivo.semana_entrada} (<Badge valor={casoAtivo.prioridade_atual || casoAtivo.prioridade}/>)</p>
@@ -1004,109 +1263,206 @@ function Detalhe({caso,contatos,evolucao,eventos=[],totalCiclos,ultimoDesfecho,r
         }}>Enviar {casoAtivo.id.slice(0,12)} para {equipe.find(c=>c.id===caso.responsavel_id)?.nome}</button>}
       </div>
     </article>}
-    <h3>Identificação e contexto</h3>
-    <dl className="dados-driver">
-      {[
-        ['Entregador',origem.NomeDriver || caso.nome_entregador],
-        ['UUID',caso.entregador_id],
-        ['Praça',caso.praca],
-        ['Subpraça',origem['Subpraça Principal']],
-        ['Próximo contato',dataBR(caso.proximo_contato)],
-        ['Visualização',vistoEm?'Visualizado em '+dataHoraCurta(vistoEm):caso.responsavel_id?'Ainda não visualizado':'Sem responsável'],
-        ['Último contato',ultimoContatoEm?dataHoraCurta(ultimoContatoEm)+(ultimoContatoPorNome?' · '+ultimoContatoPorNome:'')+(ultimoContatoResultado?' · '+ultimoContatoResultado:''):'Nenhum contato registrado'],
-        ['Última abertura do chat',ultimaAberturaEfetiva({ultimo_acesso_em:ultimoAcessoEm,ultimo_contato_em:ultimoContatoEm,visto_em:vistoEm})?dataHoraCurta(ultimaAberturaEfetiva({ultimo_acesso_em:ultimoAcessoEm,ultimo_contato_em:ultimoContatoEm,visto_em:vistoEm}))+(ultimoAcessoPorNome?' · '+ultimoAcessoPorNome:''):'Nunca aberto'],
-      ].map(([rotulo,valor])=><div key={rotulo}><dt>{rotulo}</dt><dd>{valor || '—'}</dd></div>)}
-      <div className="driver-contato-item">
-        <dt>Telefone / Contato</dt>
-        <dd>
-          {!editandoTel ? (
-            <div className="driver-contato-view">
-              <div>
-                <b>{celEfetivo ? formatarTelefoneBR(celEfetivo) : 'Sem telefone cadastrado'}</b>
-                {celManual && (
-                  <small className="block texto-suave">
-                    Editado manualmente{origem.CelularManualPorNome ? ' por ' + origem.CelularManualPorNome : ''}{celBaseFmt && normalizarTelefoneBR(celBase) !== normalizarTelefoneBR(celManual) ? ' · base: ' + celBaseFmt : ''}
-                  </small>
+
+    <div className="cockpit-grid">
+      {/* Coluna Esquerda: Diagnóstico da semana + Abas de Memória */}
+      <div className="cockpit-memoria">
+        {ultima && (
+          <section className="panel">
+            <h3>Última semana no Power BI · {rotuloSemanaBase(ultima.semana)}</h3>
+            <div className="cockpit-kpis">
+              {[['Horas online','horas_online'],['Pedidos','pedidos'],['Ofertas','ofertas'],['Rejeição','rejeicao_pct']].map(([nome,tipo])=>(
+                <div key={tipo} className="cockpit-kpi">
+                  <small>{nome}</small>
+                  <strong>{indicador(ind?.[tipo],tipo)}</strong>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section className="panel">
+          <div className="toolbar visualizacao cockpit-abas" role="tablist" aria-label="Memória do entregador">
+            <button type="button" aria-pressed={abaCockpit==='historico'} onClick={()=>setAbaCockpit('historico')}>
+              Atendimentos ({contatos.length})
+            </button>
+            <button type="button" aria-pressed={abaCockpit==='evolucao'} onClick={()=>setAbaCockpit('evolucao')}>
+              Evolução Power BI ({evolucao.length})
+            </button>
+            <button type="button" aria-pressed={abaCockpit==='ficha'} onClick={()=>setAbaCockpit('ficha')}>
+              Ficha & atividade
+            </button>
+          </div>
+
+          {abaCockpit==='historico' && <>
+            {contatos.length ? (
+              <div className="historico-fluxo">{contatos.map(c=><p key={c.id} className="historico-item">
+                {c.caso_id && c.caso_id!==caso.id && <><span className="badge badge-hist-etapa">Ciclo anterior · {c.caso_id.slice(0,12)}</span> </>}
+                {c.autor_nome && <><b>{c.autor_nome}</b> · </>}
+                <b>{c.resultado}</b> <BadgeCanal canal={c.canal}/>
+                {c.topico && <> <span className="badge">{c.topico}</span></>}
+                {' · '}{new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}
+                {c.retorno && <small className="block texto-suave">Retorno agendado: {dataBR(c.retorno)}</small>}
+                {c.observacao && <><br/>{c.observacao}</>}
+              </p>)}</div>
+            ) : <p className="sem-registro">Nenhum contato registrado ainda neste entregador.</p>}
+
+            {eventos.length>0 && <>
+              <h3 className="espaco-acima-12">Linha do tempo do caso ({eventos.length})</h3>
+              <div className="historico-fluxo">{eventos.map(ev=><p key={ev.id} className="historico-item">
+                <span className="badge">{rotuloEvento[ev.tipo]||ev.tipo}</span>{' '}
+                <b>{ev.autor_nome||'Sistema'}</b>
+                {ev.semana_ref && <> · {ev.semana_ref}</>}
+                {' · '}{new Date(ev.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}
+                <small className="block evento-meta">
+                  {ev.etapa_anterior&&ev.etapa_nova&&ev.etapa_anterior!==ev.etapa_nova ? (etapas[ev.etapa_anterior]||ev.etapa_anterior)+' → '+(etapas[ev.etapa_nova]||ev.etapa_nova) : ''}
+                  {ev.responsavel_anterior_nome ? (ev.etapa_anterior&&ev.etapa_nova&&ev.etapa_anterior!==ev.etapa_nova?' · ':'')+'Dono anterior: '+ev.responsavel_anterior_nome : ''}
+                  {ev.para_nome ? ' → '+ev.para_nome : ''}
+                  {ev.motivo ? ' · '+ev.motivo : ''}
+                </small>
+              </p>)}</div>
+            </>}
+          </>}
+
+          {abaCockpit==='evolucao' && <>
+            {totalCiclos>1 && <p className="texto-suave espaco-abaixo-12">Histórico unificado de {totalCiclos} ciclos deste entregador.</p>}
+            <div className="table"><table><thead><tr><th scope="col">Semana</th><th scope="col">Prioridade</th><th scope="col">Horas</th><th scope="col">Pedidos</th><th scope="col">Ofertas</th><th scope="col">Rejeição</th><th scope="col">Sem. 0</th></tr></thead>
+              <tbody>{evolucao.map(e=><tr key={e.semana}><td>{rotuloSemanaBase(e.semana)}{e.caso_id && e.caso_id!==caso.id && <small className="block">{e.caso_id.slice(0,12)}</small>}</td><td><Badge valor={e.prioridade}/></td>
+                {['horas_online','pedidos','ofertas','rejeicao_pct','semanas_inativo'].map(k=><td key={k}>{indicador(e.indicadores?.[k],k)}</td>)}
+              </tr>)}</tbody></table></div>
+          </>}
+
+          {abaCockpit==='ficha' && (
+            <dl className="dados-driver">
+              {[
+                ['Entregador',nomeExibicao],
+                ['UUID',caso.entregador_id],
+                ['Praça',caso.praca],
+                ['Subpraça',origem['Subpraça Principal']],
+                ['Próximo contato',dataBR(caso.proximo_contato)],
+                ['Visualização',vistoEm?'Visualizado em '+dataHoraCurta(vistoEm):caso.responsavel_id?'Ainda não visualizado':'Sem responsável'],
+                ['Último contato',ultimoContatoEm?dataHoraCurta(ultimoContatoEm)+(ultimoContatoPorNome?' · '+ultimoContatoPorNome:'')+(ultimoContatoResultado?' · '+ultimoContatoResultado:''):'Nenhum contato registrado'],
+                ['Última abertura do chat',ultimaAberturaEfetiva({ultimo_acesso_em:ultimoAcessoEm,ultimo_contato_em:ultimoContatoEm,visto_em:vistoEm})?dataHoraCurta(ultimaAberturaEfetiva({ultimo_acesso_em:ultimoAcessoEm,ultimo_contato_em:ultimoContatoEm,visto_em:vistoEm}))+(ultimoAcessoPorNome?' · '+ultimoAcessoPorNome:''):'Nunca aberto'],
+              ].map(([rotulo,valor])=><div key={rotulo}><dt>{rotulo}</dt><dd>{valor || '—'}</dd></div>)}
+            </dl>
+          )}
+        </section>
+      </div>
+
+      {/* Coluna Direita Sticky: Roteiro + Formulário Inteligente sempre à mão */}
+      <aside className="cockpit-acao">
+        {podeEditar && (!casoAtivo || caso.aberto) ? (
+          <section className="panel">
+            <div className="cockpit-roteiro-box">
+              <div className="cockpit-roteiro-topo">
+                <small>Pergunta-chave para este motivo</small>
+                <button type="button" onClick={copiarMensagemSugerida}>{copiaRoteiro ? '✓ Roteiro copiado' : 'Copiar mensagem'}</button>
+              </div>
+              <p>{pergunta}</p>
+            </div>
+
+            <form onSubmit={e=>{
+              e.preventDefault()
+              const irProx=avancarRef.current
+              avancarRef.current=false
+              salvar(
+                'registrar_contato',
+                {
+                  p_id:caso.id,
+                  p_canal:canalForm,
+                  p_resultado:resultadoForm,
+                  p_observacao:obsForm,
+                  p_acao:acao,
+                  p_data:acao==='agendar'?(dataRetorno||null):null,
+                  p_etapa:etapaForm,
+                  p_topico:topicoForm||null,
+                },
+                caso.aberto?'Contato registrado.':'Atendimento registrado e etapa atualizada.',
+                irProx
+              )
+            }}>
+              <h3>{caso.aberto?'Registrar atendimento':'Reabrir caso e registrar atendimento'}</h3>
+              {!caso.aberto && <p className="texto-suave espaco-abaixo-12">Este caso está encerrado. Ao salvar em uma etapa aberta, ele volta para a carteira ativa.</p>}
+
+              <div className="cockpit-form-grid">
+                <label>Canal
+                  <select name="canal" value={canalForm} onChange={e=>setCanalForm(e.target.value)}>
+                    <option>WhatsApp</option><option>Telegram</option><option>Ligação</option><option>Outro</option>
+                  </select>
+                </label>
+                <label>Resultado
+                  <select name="resultado" value={resultadoForm} onChange={e=>mudarResultado(e.target.value)}>
+                    <option>Respondeu</option><option>Sem resposta</option><option>Solicitou retorno</option><option>Retornou à operação</option><option>Número inválido</option><option>Recusou</option>
+                  </select>
+                </label>
+                <label className="span-2">Motivo / tópico relatado
+                  <select name="topico" value={topicoForm} onChange={e=>setTopicoForm(e.target.value)}>
+                    <option value="">Detectar automaticamente pela observação</option>
+                    {topicosRelatados.map(t=><option key={t}>{t}</option>)}
+                  </select>
+                </label>
+                <label>Etapa do caso
+                  <select name="etapa" value={etapaForm} onChange={e=>mudarEtapa(e.target.value)}>
+                    {(caso.aberto?Object.entries(etapas).slice(1):Object.entries(etapas)).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}
+                  </select>
+                </label>
+                <label>Próximo retorno
+                  <select value={acao} onChange={e=>{
+                    const v=e.target.value
+                    setAcao(v)
+                    if(v==='agendar' && !dataRetorno)setDataRetorno(somarDiasISO(diaHoje,1))
+                  }}>
+                    <option value="manter">{temRetornoVencidoOuHoje?'Dar baixa no prazo de hoje':'Manter sem novo prazo'}</option>
+                    <option value="agendar">Agendar data</option>
+                    <option value="concluir">Limpar prazo</option>
+                  </select>
+                </label>
+
+                {acao==='agendar' && (
+                  <div className="span-2">
+                    <label>Data do retorno
+                      <input name="data" type="date" min={diaHoje} value={dataRetorno} onChange={e=>setDataRetorno(e.target.value)} required/>
+                    </label>
+                    <div className="chips-data-rapida" role="group" aria-label="Atalhos de data">
+                      {atalhosData.map(([rotulo,iso])=>(
+                        <button key={rotulo} type="button" className={dataRetorno===iso?'ativo':''} onClick={()=>setDataRetorno(iso)}>
+                          {rotulo} ({iso.slice(8,10)}/{iso.slice(5,7)})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <label className="span-2">Observação da conversa
+                  <textarea name="obs" value={obsForm} onChange={e=>setObsForm(e.target.value)} placeholder="Resumo objetivo do que o entregador relatou ou combinou…" maxLength={3000}/>
+                </label>
+              </div>
+
+              {dicaConsequencia && <p className={'form-dica-acao'+(dicaTipo==='info'?' info':'')}>{dicaConsequencia}</p>}
+
+              <div className="cockpit-submit-bar">
+                <button type="submit" className="primary" disabled={ocupado}>
+                  {caso.aberto?'Salvar atendimento':'Salvar e reabrir'}
+                </button>
+                {temProximoFila && (
+                  <button type="submit" disabled={ocupado} onClick={()=>{avancarRef.current=true}} title="Salva o atendimento atual e já abre o próximo entregador da fila">
+                    Salvar e próximo →
+                  </button>
                 )}
               </div>
-              {podeEditar && atualizarContato && (
-                <button type="button" className="btn-contato-editar" disabled={ocupado} onClick={()=>{setNovoTel(celEfetivo?formatarTelefoneBR(celEfetivo):'');setEditandoTel(true)}}>
-                  {celEfetivo ? 'Alterar' : 'Adicionar'}
-                </button>
-              )}
-            </div>
-          ) : (
-            <form className="driver-contato-form" onSubmit={salvarTelefone}>
-              <input type="tel" value={novoTel} onChange={e=>setNovoTel(e.target.value)} placeholder="(85) 99999-9999" aria-label="Novo telefone com DDD" maxLength={24} autoFocus required/>
-              <div className="toolbar">
-                <button type="submit" className="primary" disabled={ocupado}>Salvar</button>
-                {celManual && celBase && <button type="button" disabled={ocupado} onClick={async()=>{const ok=await atualizarContato(caso,'');if(ok)setEditandoTel(false)}}>Usar da base</button>}
-                <button type="button" disabled={ocupado} onClick={()=>setEditandoTel(false)}>Cancelar</button>
-              </div>
             </form>
-          )}
-        </dd>
-      </div>
-    </dl>
-    {caso.aberto && <article><h3>Pergunta sugerida para o atendimento</h3><p>{pergunta}</p>
-      {contatos[0] && <p>Último contato · {contatos[0].resultado}</p>}
-      {telefone && <><div className="toolbar">
-        <a className="whatsapp" href={'https://wa.me/'+telefone} target="_blank" rel="noreferrer">Abrir WhatsApp</a>
-        <a className="telegram" href={'https://t.me/+'+telefone} target="_blank" rel="noreferrer">Abrir Telegram</a>
-        <button type="button" onClick={copiarNumero}>Copiar número</button>
-      </div><small className="block" role="status">{copiaNumero}</small></>}
-      {podeEditar && definirCanal && (
-        <div className="canal-confirmar" role="group" aria-label="Sinalizar canal que deu certo">
-          <span className="canal-confirmar-label">Deu certo por:</span>
-          {['WhatsApp','Telegram','Ligação'].map(ch=>{
-            const ativo=origem.CanalPreferido===ch
-            const chave=normalize(ch).replace(/[^a-z0-9]+/g,'-')
-            return <button key={ch} type="button" className={'canal-btn-'+chave} aria-pressed={ativo} disabled={ocupado} onClick={()=>definirCanal(caso,ch)}>
-              {ativo?'✓ ':''}{ch}
-            </button>
-          })}
-          {origem.CanalPreferidoPorNome && <small className="texto-suave">({origem.CanalPreferidoPorNome})</small>}
-        </div>
-      )}
-    </article>}
-    {ultima && <><h3>Última semana registrada · {rotuloSemanaBase(ultima.semana)}</h3>
-      <p>{ind?.motivo || caso.motivo} · {ultima.prioridade}</p>
-      <div className="cards">{[['Horas online','horas_online'],['Pedidos','pedidos'],['Ofertas','ofertas'],['Rejeição','rejeicao_pct']].map(([nome,tipo])=><article key={tipo}><small>{nome}</small><strong>{indicador(ind?.[tipo],tipo)}</strong></article>)}</div></>}
-    <h3>Evolução semanal{totalCiclos>1 && <small> · histórico unificado ({totalCiclos} ciclos do entregador)</small>}</h3>
-    <div className="table"><table><thead><tr><th>Semana</th><th>Prioridade</th><th>Horas online</th><th>Pedidos</th><th>Ofertas</th><th>Rejeição (%)</th><th>Semanas sem produção</th></tr></thead>
-      <tbody>{evolucao.map(e=><tr key={e.semana}><td>{rotuloSemanaBase(e.semana)}{e.caso_id && e.caso_id!==caso.id && <small className="block">{e.caso_id.slice(0,12)}</small>}</td><td><Badge valor={e.prioridade}/></td>
-        {['horas_online','pedidos','ofertas','rejeicao_pct','semanas_inativo'].map(k=><td key={k}>{indicador(e.indicadores?.[k],k)}</td>)}
-      </tr>)}</tbody></table></div>
-    <h3>Histórico de contatos ({contatos.length})</h3>
-    {contatos.length?<div className="historico-fluxo">{contatos.map(c=><p key={c.id} className="historico-item">{c.caso_id && c.caso_id!==caso.id && <><span className="badge badge-hist-etapa">Ciclo anterior · {c.caso_id.slice(0,12)}</span> </>}{c.autor_nome && <><b>{c.autor_nome}</b> · </>}<b>{c.resultado}</b> <BadgeCanal canal={c.canal}/> · {new Date(c.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{c.observacao && <><br/>{c.observacao}</>}</p>)}</div>:<p>Nenhum contato registrado.</p>}
-    {eventos.length>0 && <><h3>Linha do tempo do caso ({eventos.length})</h3>
-      <div className="historico-fluxo">{eventos.map(ev=><p key={ev.id} className="historico-item">
-        <span className="badge">{rotuloEvento[ev.tipo]||ev.tipo}</span>{' '}
-        <b>{ev.autor_nome||'Sistema'}</b>
-        {ev.semana_ref && <> · {ev.semana_ref}</>}
-        {' · '}{new Date(ev.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}
-        <small className="block evento-meta">
-          {ev.etapa_anterior&&ev.etapa_nova&&ev.etapa_anterior!==ev.etapa_nova ? (etapas[ev.etapa_anterior]||ev.etapa_anterior)+' → '+(etapas[ev.etapa_nova]||ev.etapa_nova) : ''}
-          {ev.responsavel_anterior_nome ? (ev.etapa_anterior&&ev.etapa_nova&&ev.etapa_anterior!==ev.etapa_nova?' · ':'')+'Dono anterior: '+ev.responsavel_anterior_nome : ''}
-          {ev.para_nome ? ' → '+ev.para_nome : ''}
-          {ev.motivo ? ' · '+ev.motivo : ''}
-        </small>
-      </p>)}</div></>}
-    {podeEditar && (!casoAtivo || caso.aberto) && <form key={caso.id+'-'+caso.etapa} onSubmit={e=>{
-      e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget))
-      salvar('registrar_contato',{p_id:caso.id,p_canal:d.canal,p_resultado:d.resultado,p_observacao:d.obs,p_acao:acao,p_data:d.data||null,p_etapa:d.etapa,p_topico:d.topico||null},caso.aberto?'Contato registrado.':'Atendimento registrado e etapa atualizada.')
-    }}>
-      <h3>{caso.aberto?'Registrar atendimento':'Reabrir caso e registrar atendimento'}</h3>
-      {!caso.aberto && <p><small>Este caso está em <b>{etapas[caso.etapa]}</b>. Para retirar dessa etapa, selecione uma etapa aberta (ex.: Em contato ou Aguardando retorno) e salve.</small></p>}
-      <div className="toolbar">
-        <label>Canal<select name="canal" key={origem.CanalPreferido||'padrao'} defaultValue={origem.CanalPreferido || contatos[0]?.canal || 'WhatsApp'}><option>WhatsApp</option><option>Telegram</option><option>Ligação</option><option>Outro</option></select></label>
-        <label>Resultado<select name="resultado" defaultValue={contatos[0]?.resultado || 'Respondeu'}><option>Respondeu</option><option>Sem resposta</option><option>Número inválido</option><option>Solicitou retorno</option><option>Retornou à operação</option><option>Recusou</option></select></label>
-        <label>Tópico relatado<select name="topico" defaultValue=""><option value="">Detectar automaticamente</option>{topicosRelatados.map(t=><option key={t}>{t}</option>)}</select></label>
-        <label>Etapa<select name="etapa" defaultValue={!caso.aberto||caso.etapa==='novo'?'em_contato':caso.etapa}>{(caso.aberto?Object.entries(etapas).slice(1):Object.entries(etapas)).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}</select></label>
-        <label>Retorno<select value={acao} onChange={e=>setAcao(e.target.value)}><option value="manter">Manter</option><option value="agendar">Agendar ou reagendar</option><option value="concluir">Concluir</option></select></label>
-        {acao==='agendar' && <label>Data<input name="data" type="date" min={hoje()} required/></label>}
-      </div><label>Observação<textarea name="obs" maxLength={3000}/></label>
-      <button className="primary" disabled={ocupado}>{caso.aberto?'Salvar atendimento':'Salvar e atualizar etapa'}</button>
-    </form>}
-  </section>
+          </section>
+        ) : (
+          <section className="panel">
+            <h3>Modo consulta</h3>
+            <p className="texto-suave">
+              {!podeEditar
+                ? 'Você está consultando o prontuário deste entregador em modo leitura.'
+                : 'Este ciclo está encerrado e já existe outro caso ativo aberto para este entregador.'}
+            </p>
+          </section>
+        )}
+      </aside>
+    </div>
+  </div>
 }
