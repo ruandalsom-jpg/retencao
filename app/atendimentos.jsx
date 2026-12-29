@@ -680,7 +680,7 @@ export function PainelColaborador({ db, perfil, versao, abrirCaso, abrirLog }) {
   </section>
 }
 
-export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCarteira, gerenciar }) {
+export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCarteira, gerenciar, pracas = [] }) {
   const [semana, setSemana] = useState(() => segundaFeira(hoje()))
   const [autor, setAutor] = useState('')
   const [equipeId, setEquipeId] = useState('')
@@ -837,7 +837,11 @@ export function PainelAtendimentos({ db, versao, equipe, abrir, abrirLog, verCar
           <option value="">Toda a equipe</option>
           {equipe.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
         </select></label>
-        <label>Praça<input value={praca} onChange={e => setPraca(e.target.value)} placeholder="Todas" /></label>
+        <label>Praça<select value={praca} onChange={e => setPraca(e.target.value)}>
+          <option value="">Todas</option>
+          {praca && !pracas.includes(praca) && <option value={praca}>{praca}</option>}
+          {pracas.map(p => <option key={p} value={p}>{p}</option>)}
+        </select></label>
         <label>Prioridade<select value={prioridade} onChange={e => setPrioridade(e.target.value)}>
           <option value="">Todas</option><option value="alta">Alta</option><option value="media">Média</option><option value="reativacao">Reativação</option><option value="monitoramento">Monitoramento</option>
         </select></label>

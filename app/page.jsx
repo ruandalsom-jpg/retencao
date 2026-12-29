@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Calendar, Clock, Eye, EyeOff, MessageCircle, Star, User } from 'lucide-react'
-import { hoje, normalize, topicosRelatados, traduzirErro } from './operacao.mjs'
+import { carregarPracasDisponiveis, hoje, normalize, topicosRelatados, traduzirErro } from './operacao.mjs'
 import { DialogoConfirmacao } from './confirmacao'
 import { Avatar, PerfilUsuario } from './perfil'
 import { MeuDia, PainelAtendimentos, PainelColaborador } from './atendimentos'
@@ -216,6 +216,7 @@ function CRM({usuario,conta}) {
   const [prioridade,setPrioridade]=useState('')
   const [etapaFiltro,setEtapaFiltro]=useState('')
   const [praca,setPraca]=useState('')
+  const [pracasDisponiveis,setPracasDisponiveis]=useState([])
   const [recorteRetornos,setRecorteRetornos]=useState('todos')
   const [linha,setLinha]=useState(null)
   const [modoLinha,setModoLinha]=useState('evolucao')
@@ -263,6 +264,12 @@ function CRM({usuario,conta}) {
     carregarSemanas().catch(()=>{if(ativo)setErroSemanas(true)})
     return()=>{ativo=false}
   },[perfil,aba,versao])
+  useEffect(()=>{
+    if(!perfil)return
+    let ativo=true
+    carregarPracasDisponiveis(db).then(lista=>{if(ativo)setPracasDisponiveis(lista)}).catch(()=>{})
+    return()=>{ativo=false}
+  },[db,perfil,versao])
   const central=useCentral(db,perfil,versao)
   const [responsavelGestao,setResponsavelGestao]=useState('')
   const [recorteLote,setRecorteLote]=useState(null)
@@ -766,7 +773,7 @@ function CRM({usuario,conta}) {
             {semana&&!semanasEntrada?.includes(semana)&&<option value={semana}>{semana}</option>}
             {semanasEntrada?.map(item=><option key={item} value={item}>{item}</option>)}
           </select></label>
-          <label>Praça<input value={praca} placeholder="Todas" onChange={e=>{setPraca(e.target.value);recorte()}}/></label>
+          <label>Praça<select value={praca} onChange={e=>{setPraca(e.target.value);recorte()}}><option value="">Todas</option>{praca&&!pracasDisponiveis.includes(praca)&&<option value={praca}>{praca}</option>}{pracasDisponiveis.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
         </>}
         {aba==='Retornos' && <label>Prazo<select value={recorteRetornos} onChange={e=>{setRecorteRetornos(e.target.value);recorte()}}>
           <option value="todos">Todos</option><option value="vencidos">Vencidos</option><option value="hoje">Hoje</option><option value="futuros">Futuros</option>
@@ -797,7 +804,7 @@ function CRM({usuario,conta}) {
         </div>}
       </div>}
       {!centralAberta && carregando && exibidas.length>0 && <span className="atualizacao-discreta" role="status">Atualizando dados…</span>}
-      {aba==='Perfil'?null:aba==='Administração'&&eAdminGeral?<PainelRBAC db={db} usuario={usuario} eAdminGeral={true} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Equipes'&&podeGerirEquipes?<PainelRBAC db={db} usuario={usuario} eAdminGeral={false} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Minha equipe'&&podeMinhaEquipe?<MinhaEquipe db={db} usuario={usuario} versao={versao} abrir={abrir}/>:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Organização'&&podeOrganizacao?<EspacoAdmin db={db} equipe={equipe} versao={versao} abrir={abrir} concluido={()=>reler(v=>v+1)} podeMoverMassa={podeMoverMassa} podeDemandas={podeDemandas}/>:aba==='Dashboard'&&!podeDashboardEquipe?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} abrirLog={abrirLog} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'&&podeDistribuir?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} abrirLog={abrirLog}/>:aba==='Lotes'&&podeLotes?<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} podeRemoverLote={tem('lotes.remover_historico')??supervisor}/>:<section className="panel"><p>Seu cargo não possui acesso a esta área.</p></section>) :
+      {aba==='Perfil'?null:aba==='Administração'&&eAdminGeral?<PainelRBAC db={db} usuario={usuario} eAdminGeral={true} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Equipes'&&podeGerirEquipes?<PainelRBAC db={db} usuario={usuario} eAdminGeral={false} podeGerirEquipes={true} versaoExterna={versao} atualizado={()=>reler(v=>v+1)}/>:aba==='Minha equipe'&&podeMinhaEquipe?<MinhaEquipe db={db} usuario={usuario} versao={versao} abrir={abrir} pracas={pracasDisponiveis}/>:aba==='Meu dia'?<MeuDia db={db} versao={versao} abrir={abrir}/>:aba==='Novos entregadores'?<NovosEntregadores db={db} versaoExterna={versao}/>:aba==='Organização'&&podeOrganizacao?<EspacoAdmin db={db} equipe={equipe} versao={versao} abrir={abrir} concluido={()=>reler(v=>v+1)} podeMoverMassa={podeMoverMassa} podeDemandas={podeDemandas} pracas={pracasDisponiveis}/>:aba==='Dashboard'&&!podeDashboardEquipe?<PainelColaborador db={db} perfil={perfil} versao={versao} abrirCaso={abrir} abrirLog={abrirLog} irParaNovos={()=>navegar('Novos entregadores')}/>:centralAberta ? (!central.pronto?<CentralPendente central={central}/>:aba==='Distribuição'&&podeDistribuir?<Distribuicao db={db} responsavelInicial={responsavelGestao} abrir={abrir} concluido={()=>reler(v=>v+1)} pracas={pracasDisponiveis}/>:aba==='Novidades'?<Novidades db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} abrirLog={abrirLog}/>:aba==='Lotes'&&podeLotes?<HistoricoLotes db={db} tick={central.tick} atualizar={central.atualizar} abrirRecorte={abrirRecorte} podeRemoverLote={tem('lotes.remover_historico')??supervisor}/>:<section className="panel"><p>Seu cargo não possui acesso a esta área.</p></section>) :
       aba!=='Dashboard' && carregando && exibidas.length===0 ? <p role="status">Carregando carteira…</p> :
         aba==='Acessos' && podeAcessos ? <>{podeAprovar&&<section className="panel"><h2>Cadastros aguardando aprovação</h2>
           {pedidos.length===0 && <p>Nenhum cadastro com e-mail confirmado aguardando aprovação.</p>}
@@ -826,7 +833,7 @@ function CRM({usuario,conta}) {
           <Paginacao coluna={c} mudar={p=>setPaginas({retornos:p})}/></div>)}
         </section> :
         aba==='Dashboard' ? <>
-          <PainelAtendimentos db={db} versao={versao} equipe={equipe} abrir={abrir} abrirLog={abrirLog}
+          <PainelAtendimentos db={db} versao={versao} equipe={equipe} abrir={abrir} abrirLog={abrirLog} pracas={pracasDisponiveis}
             verCarteira={id=>{setRecorteLote(null);setSoNovos(false);setSoDestaque(false);setFiltro(id);setAba('Carteira');recorte()}}
             gerenciar={id=>{navegar('Distribuição');setResponsavelGestao(id)}}
             irParaNovos={()=>navegar('Novos entregadores')}/>
@@ -839,7 +846,7 @@ function CRM({usuario,conta}) {
                   {semana&&!semanasEntrada?.includes(semana)&&<option value={semana}>{semana}</option>}
                   {semanasEntrada?.map(item=><option key={item} value={item}>{item}</option>)}
                 </select></label>
-                <label>Praça<input value={praca} placeholder="Todas" onChange={e=>{setPraca(e.target.value);recorte()}}/></label>
+                <label>Praça<select value={praca} onChange={e=>{setPraca(e.target.value);recorte()}}><option value="">Todas</option>{praca&&!pracasDisponiveis.includes(praca)&&<option value={praca}>{praca}</option>}{pracasDisponiveis.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
                 <label>Responsável<select value={filtro} onChange={e=>{setFiltro(e.target.value);recorte()}}><option value="">Todos</option><option value="livre">Sem responsável</option>{equipe.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
                 <label>Visão<select value={modoLinha} onChange={e=>setModoLinha(e.target.value)}><option value="evolucao">Evolução dos casos</option><option value="entrada">Novos casos</option></select></label>
               </div>

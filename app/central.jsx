@@ -104,7 +104,7 @@ function Paginas({pagina,total,limite=20,mudar,ocupado}) {return <div className=
 
 const limiteFilaDistribuicao=5
 
-export function Distribuicao({db,abrir,concluido,responsavelInicial}) {
+export function Distribuicao({db,abrir,concluido,responsavelInicial,pracas=[]}) {
   const [filtros,setFiltros]=useState({prioridade:'',tipo:'prioridade_atual',motivo:'',busca:'',semana:'',praca:'',responsavel:responsavelInicial||'livre'})
   const [pagina,setPagina]=useState(0),[total,setTotal]=useState(0),[casos,setCasos]=useState([])
   const [equipe,setEquipe]=useState([]),[selecionados,setSelecionados]=useState([]),[destino,setDestino]=useState('')
@@ -178,7 +178,7 @@ export function Distribuicao({db,abrir,concluido,responsavelInicial}) {
         <label>Motivo / sinalização<select value={filtros.motivo} onChange={e=>filtrar('motivo',e.target.value)}><option value="">Todos</option>{motivosPadrao.map(m=><option key={m} value={m}>{m}</option>)}</select></label>
         <label>Caso, nome, UUID ou motivo<input placeholder="Nome, RET-..., UUID..." value={filtros.busca} onChange={e=>filtrar('busca',e.target.value)}/></label>
         <label>Última semana<input placeholder="AAAA-W00" value={filtros.semana} onChange={e=>filtrar('semana',e.target.value)}/></label>
-        <label>Praça<input placeholder="Todas" value={filtros.praca} onChange={e=>filtrar('praca',e.target.value)}/></label>
+        <label>Praça<select value={filtros.praca} onChange={e=>filtrar('praca',e.target.value)}><option value="">Todas</option>{filtros.praca&&!pracas.includes(filtros.praca)&&<option value={filtros.praca}>{filtros.praca}</option>}{pracas.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
         <label>Responsável atual<select value={filtros.responsavel} onChange={e=>filtrar('responsavel',e.target.value)}><option value="livre">Sem responsável</option><option value="">Todos · inclui transferências</option>{equipe.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
         <button type="button" onClick={()=>{setFiltros({prioridade:'',tipo:'prioridade_atual',motivo:'',busca:'',semana:'',praca:'',responsavel:'livre'});setPagina(0);setSelecionados([]);setRevisao(null);setAviso('')}}>Limpar filtros</button>
       </div>

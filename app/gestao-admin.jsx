@@ -20,7 +20,7 @@ function Badge({ valor }) {
   return <span className={'badge badge-' + chave}>{{ media: 'Média', reativacao: 'Reativação' }[chave] || valor || '—'}</span>
 }
 
-export function EspacoAdmin({ db, equipe, versao, abrir, concluido, podeMoverMassa = true, podeDemandas = true }) {
+export function EspacoAdmin({ db, equipe, versao, abrir, concluido, podeMoverMassa = true, podeDemandas = true, pracas = [] }) {
   const [subaba, setSubaba] = useState(podeMoverMassa ? 'mover' : 'demandas')
   const abaAtiva = subaba === 'mover' && !podeMoverMassa ? 'demandas' : subaba === 'demandas' && !podeDemandas ? 'mover' : subaba
 
@@ -40,9 +40,9 @@ export function EspacoAdmin({ db, equipe, versao, abrir, concluido, podeMoverMas
       </div>
 
       {abaAtiva === 'mover' && podeMoverMassa ? (
-        <MovimentacaoMassa db={db} versaoExterna={versao} abrir={abrir} concluido={concluido} />
+        <MovimentacaoMassa db={db} versaoExterna={versao} abrir={abrir} concluido={concluido} pracas={pracas} />
       ) : podeDemandas ? (
-        <QuadroDemandas db={db} equipe={equipe} />
+        <QuadroDemandas db={db} equipe={equipe} pracas={pracas} />
       ) : (
         <section className="panel"><p>Seu cargo não possui permissão para esta área.</p></section>
       )}
@@ -50,7 +50,7 @@ export function EspacoAdmin({ db, equipe, versao, abrir, concluido, podeMoverMas
   )
 }
 
-function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
+function MovimentacaoMassa({ db, versaoExterna, abrir, concluido, pracas = [] }) {
   const [cargas, setCargas] = useState([])
   const [semResponsavelTotal, setSemResponsavelTotal] = useState(0)
   const [origem, setOrigem] = useState('')
@@ -313,7 +313,11 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
               <option value="">Todas</option>
               {['Alta', 'Média', 'Reativação', 'Monitoramento'].map(p => <option key={p}>{p}</option>)}
             </select></label>
-            <label>Praça<input value={filtros.praca} placeholder="Todas" onChange={e => filtrar('praca', e.target.value)} /></label>
+            <label>Praça<select value={filtros.praca} onChange={e => filtrar('praca', e.target.value)}>
+              <option value="">Todas</option>
+              {filtros.praca && !pracas.includes(filtros.praca) && <option value={filtros.praca}>{filtros.praca}</option>}
+              {pracas.map(p => <option key={p} value={p}>{p}</option>)}
+            </select></label>
             <label>Buscar<input value={filtros.busca} placeholder="Nome, caso, UUID ou motivo" onChange={e => filtrar('busca', e.target.value)} /></label>
           </div>
 
@@ -415,7 +419,7 @@ function MovimentacaoMassa({ db, versaoExterna, abrir, concluido }) {
   )
 }
 
-function QuadroDemandas({ db, equipe }) {
+function QuadroDemandas({ db, equipe, pracas = [] }) {
   const [demandas, setDemandas] = useState([])
   const [carregando, setCarregando] = useState(true)
   const [pendenteSql, setPendenteSql] = useState(false)
@@ -548,7 +552,10 @@ function QuadroDemandas({ db, equipe }) {
               <option value="">Nenhum</option>
               {equipe.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select></label>
-            <label>Praça<input name="praca" placeholder="Opcional" /></label>
+            <label>Praça<select name="praca" defaultValue="">
+              <option value="">Opcional</option>
+              {pracas.map(p => <option key={p} value={p}>{p}</option>)}
+            </select></label>
           </div>
           <div className="toolbar espaco-acima-12">
             <input name="descricao" maxLength={3000} placeholder="Notas / contexto rápido (opcional)" className="input-flex-320" />

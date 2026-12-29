@@ -13,6 +13,21 @@ export const topicosRelatados = [
 ]
 export const normalize = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
 export const hoje = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Sao_Paulo'}).format(new Date())
+export async function carregarPracasDisponiveis(db) {
+  const pracas = []
+  let ultima = null
+  for (let i = 0; i < 100; i++) {
+    let q = db.from('casos').select('praca').not('praca', 'is', null).neq('praca', '').order('praca', { ascending: true }).limit(1)
+    if (ultima !== null) q = q.gt('praca', ultima)
+    const { data, error } = await q
+    if (error) throw error
+    if (!data?.length) break
+    const valor = String(data[0].praca || '').trim()
+    if (valor && !pracas.includes(valor)) pracas.push(valor)
+    ultima = data[0].praca
+  }
+  return pracas
+}
 export function traduzirErro(erro, fallback = 'Não foi possível concluir a ação. Tente novamente.') {
   const code = erro?.code || ''
   const msg = String(erro?.message || erro || '').trim()

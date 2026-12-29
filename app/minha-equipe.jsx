@@ -15,7 +15,7 @@ function Badge({ valor }) {
   return <span className={'badge badge-' + chave}>{{ media: 'Média', reativacao: 'Reativação' }[chave] || valor || '—'}</span>
 }
 
-export function MinhaEquipe({ db, usuario, versao, abrir }) {
+export function MinhaEquipe({ db, usuario, versao, abrir, pracas = [] }) {
   const [info, setInfo] = useState(null)
   const [carregandoInfo, setCarregandoInfo] = useState(true)
   const [erroInfo, setErroInfo] = useState('')
@@ -182,7 +182,11 @@ export function MinhaEquipe({ db, usuario, versao, abrir }) {
             <option value="">Todas</option>
             {['Alta', 'Média', 'Reativação', 'Monitoramento'].map(p => <option key={p}>{p}</option>)}
           </select></label>
-          <label>Praça<input value={pracaFiltro} placeholder="Todas" onChange={e => { setPracaFiltro(e.target.value); setPagina(0) }} /></label>
+          <label>Praça<select value={pracaFiltro} onChange={e => { setPracaFiltro(e.target.value); setPagina(0) }}>
+            <option value="">Todas</option>
+            {pracaFiltro && !pracas.includes(pracaFiltro) && <option value={pracaFiltro}>{pracaFiltro}</option>}
+            {pracas.map(p => <option key={p} value={p}>{p}</option>)}
+          </select></label>
           <label className="filtro-check-inline">
             <input type="checkbox" checked={soAbertos} onChange={e => { setSoAbertos(e.target.checked); setPagina(0) }} />
             Apenas abertos
