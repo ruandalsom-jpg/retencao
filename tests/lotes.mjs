@@ -1148,4 +1148,13 @@ const evFech=(await query("select detalhe->>'celular_fechamento' cel from public
 assert.equal(evFech.cel,'85977776666','Quarentena 2A grava CelularManual quando existir')
 
 console.log('PASS: Fluxo de atendimento + Meu dia vivo (baixa automática de retorno vencido/hoje, preservação de futuro, CelularManual na quarentena 2A e filtros/progresso do turno).')
+
+// Suíte #29: Novos tópicos relatados (Pedidos fora da sub, Falta de promoções/incentivos, Rotas acima do limite de km)
+await db.exec('reset role')
+await db.exec(readFileSync(new URL('20261229004000_topicos_novos_auto.sql',repo),'utf8'))
+assert.equal((await query("select classificar_topico('Pedidos fora da sub','Respondeu','') t"))[0].t,'Pedidos fora da sub')
+assert.equal((await query("select classificar_topico(null,'Respondeu','Reclamou de pedido fora da sub toda noite') t"))[0].t,'Pedidos fora da sub')
+assert.equal((await query("select classificar_topico(null,'Respondeu','Disse que está sem promoção nem incentivo') t"))[0].t,'Falta de promoções/incentivos')
+assert.equal((await query("select classificar_topico(null,'Respondeu','Corridas com rota longa acima do limite de km') t"))[0].t,'Rotas acima do limite de km')
+console.log('PASS: Novos tópicos relatados (explícito + detecção automática em classificar_topico).')
 await db.close()

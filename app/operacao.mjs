@@ -3,6 +3,9 @@ export const prioridades = ['Alta', 'Média', 'Reativação', 'Monitoramento']
 export const resultados = ['Respondeu', 'Sem resposta', 'Número inválido', 'Solicitou retorno', 'Retornou à operação', 'Recusou']
 export const topicosRelatados = [
   'Pouca demanda / baixos ganhos',
+  'Pedidos fora da sub',
+  'Falta de promoções/incentivos',
+  'Rotas acima do limite de km',
   'Problema no veículo',
   'Problema no app / cadastro',
   'Indisponibilidade / saúde / pessoal',

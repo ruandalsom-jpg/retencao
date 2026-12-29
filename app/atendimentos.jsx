@@ -71,6 +71,9 @@ const rotuloTipoEvolucao = {
 
 const nomeCurtoTopico = {
   'Pouca demanda / baixos ganhos': 'Baixos ganhos',
+  'Pedidos fora da sub': 'Fora da sub',
+  'Falta de promoções/incentivos': 'Sem promoções',
+  'Rotas acima do limite de km': 'Rotas acima do km',
   'Problema no veículo': 'Veículo',
   'Problema no app / cadastro': 'App / cadastro',
   'Indisponibilidade / saúde / pessoal': 'Saúde / pessoal',
